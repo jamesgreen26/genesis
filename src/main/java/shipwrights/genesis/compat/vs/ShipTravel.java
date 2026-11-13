@@ -18,7 +18,6 @@ import org.joml.primitives.AABBic;
 import org.valkyrienskies.core.api.ships.LoadedServerShip;
 import org.valkyrienskies.core.api.ships.Ship;
 import org.valkyrienskies.core.api.ships.properties.ShipTransform;
-import org.valkyrienskies.core.internal.VsiCore;
 import org.valkyrienskies.core.internal.world.VsiServerShipWorld;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import shipwrights.genesis.GenesisMod;
@@ -186,17 +185,19 @@ final class ShipTravel {
 
         // Valkyrien Skies moves each ship, and its shipyard, to the new dimension within the call
         VsiServerShipWorld shipWorld = VSGameUtilsKt.getShipObjectWorld(from);
-        VsiCore core = VSGameUtilsKt.getVsCore();
         String dimension = VSGameUtilsKt.getDimensionId(to);
+        // Newer versions keep the joints between ships, and want joined ships moved by the one call, which puts them
+        // just where they'd be put here: the first of the group brings the rest
+        boolean together = ShipTeleport.movesJoinedShips();
         for (LoadedServerShip member : group) {
+            if (together && dimension.equals(member.getChunkClaimDimension())) continue;
             ShipTransform transform = member.getTransform();
             Vector3d position = rotation.transform(new Vector3d(transform.getPositionInWorld()).sub(reference))
                     .add(target);
             Quaterniond turned = new Quaterniond(rotation).mul(transform.getShipToWorldRotation());
             Vector3d velocity = rotation.transform(new Vector3d(member.getVelocity()));
             Vector3d omega = rotation.transform(new Vector3d(member.getOmega()));
-            shipWorld.teleportShip(member, core.newShipTeleportData(position, turned, velocity, omega, dimension,
-                    null, null));
+            ShipTeleport.teleport(shipWorld, member, position, turned, velocity, omega, dimension, together);
         }
         // The shipyard keeps its coordinates, so they arrive where they were
         cargo.attach(to, BlockPos.ZERO);

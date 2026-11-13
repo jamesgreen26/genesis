@@ -25,6 +25,7 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.valkyrienskies.core.api.ships.ServerShip;
+import org.valkyrienskies.core.internal.joints.VSJoint;
 import org.valkyrienskies.core.internal.world.VsiServerShipWorld;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import org.valkyrienskies.mod.common.ValkyrienSkiesMod;
@@ -38,9 +39,11 @@ import shipwrights.genesis.space.math.OBB;
 import shipwrights.genesis.space.travel.CelestialTravel;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -156,12 +159,15 @@ final class ShipTravelTestCases {
             secondId.set(second.getId());
         });
 
-        // Once the joint is made, on the physics side, lift the first above the exit height
+        // Once the joint is made, on the physics side, lift them both above the exit height, as they are to each other
         helper.runAfterDelay(40, () -> {
             ServerShip lifted = shipById(overworld, firstId);
-            Vector3dc start = lifted.getTransform().getPositionInWorld();
-            moveShip(overworld, lifted, overworld,
-                    new Vector3d(start.x(), GenesisCommonConfig.atmosphereExitHeight() + 10, start.z()), new Vector3d());
+            ServerShip hinged = shipById(overworld, secondId.get());
+            double rise = GenesisCommonConfig.atmosphereExitHeight() + 10 - lifted.getTransform().getPositionInWorld().y();
+            for (ServerShip ship : List.of(lifted, hinged)) {
+                moveShip(overworld, ship, overworld,
+                        ship.getTransform().getPositionInWorld().add(0, rise, 0, new Vector3d()), new Vector3d());
+            }
         });
 
         String spaceId = VSGameUtilsKt.getDimensionId(space);
@@ -172,6 +178,28 @@ final class ShipTravelTestCases {
             helper.assertTrue(spaceId.equals(a.getChunkClaimDimension()), "first ship is in " + a.getChunkClaimDimension());
             helper.assertTrue(spaceId.equals(b.getChunkClaimDimension()),
                     "hinged ship didn't go with it: it's in " + b.getChunkClaimDimension());
+
+            double apart = a.getTransform().getPositionInWorld().distance(b.getTransform().getPositionInWorld());
+            helper.assertTrue(apart < 16, "the hinged ships ended up " + apart + " blocks apart");
+
+            // Each moved the once, to where a ship on its own would be: just out from the overworld. The hinged one
+            // sits within a few blocks of the first
+            OBB cube = cube(space);
+            for (ServerShip ship : List.of(a, b)) {
+                double distance = cube.distanceTo(OBB.fromShip(ship.getShipAABB(), ship.getShipToWorld()));
+                helper.assertTrue(distance > CelestialTravel.DEPARTURE_DISTANCE - 16
+                                && distance < CelestialTravel.DEPARTURE_DISTANCE + 32,
+                        "a hinged ship arrived " + distance + " blocks from the overworld");
+            }
+
+            // Where Valkyrien Skies keeps joints itself, the hinge should still be the one joint, between the two.
+            // (Before it did, joints were only the physics' to know, and nothing runs the physics where they've
+            // arrived without a player there)
+            List<Set<Long>> joints = keptJoints(space, firstId);
+            if (joints != null) {
+                helper.assertTrue(joints.equals(List.of(Set.of(firstId, secondId.get()))),
+                        "after travelling the first ship's joints are between " + joints);
+            }
             ShipAssembler.INSTANCE.deleteShip(space, a, true, false);
             ShipAssembler.INSTANCE.deleteShip(space, b, true, false);
         });
@@ -304,9 +332,34 @@ final class ShipTravelTestCases {
     private static void moveShip(ServerLevel from, ServerShip ship, ServerLevel to, Vector3dc position,
                                  Vector3dc velocity) {
         VsiServerShipWorld shipWorld = VSGameUtilsKt.getShipObjectWorld(from);
-        shipWorld.teleportShip(ship, VSGameUtilsKt.getVsCore().newShipTeleportData(position,
-                ship.getTransform().getShipToWorldRotation(), velocity, new Vector3d(), VSGameUtilsKt.getDimensionId(to),
-                null, null));
+        ShipTeleport.teleport(shipWorld, ship, position, ship.getTransform().getShipToWorldRotation(), velocity,
+                new Vector3d(), VSGameUtilsKt.getDimensionId(to), false);
+    }
+
+    /// The ships at the ends of each joint Valkyrien Skies has kept for the ship {@code shipId}, with null for the
+    /// world, or null if this version doesn't keep joints itself: those before 2.4.13 don't, and this is compiled
+    /// against one
+    private static List<Set<Long>> keptJoints(ServerLevel level, long shipId) {
+        VsiServerShipWorld shipWorld = VSGameUtilsKt.getShipObjectWorld(level);
+        try {
+            Object store = VsiServerShipWorld.class.getMethod("getPersistedJointStore").invoke(shipWorld);
+            Class<?> type = Class.forName("org.valkyrienskies.core.internal.joints.IPersistedJointStore", false,
+                    VsiServerShipWorld.class.getClassLoader());
+            Set<?> ids = (Set<?>) type.getMethod("getJointIdsForShip", long.class).invoke(store, shipId);
+            List<Set<Long>> joints = new ArrayList<>();
+            for (Object id : ids) {
+                VSJoint joint = (VSJoint) type.getMethod("getJoint", int.class).invoke(store, id);
+                Set<Long> ends = new HashSet<>();
+                ends.add(joint.getShipId0());
+                ends.add(joint.getShipId1());
+                joints.add(ends);
+            }
+            return joints;
+        } catch (NoSuchMethodException | ClassNotFoundException e) {
+            return null;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static ServerShip shipById(ServerLevel level, long id) {

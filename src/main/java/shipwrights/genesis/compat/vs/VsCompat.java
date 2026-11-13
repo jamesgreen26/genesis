@@ -17,6 +17,9 @@ public final class VsCompat {
     }
 
     public static void init(IEventBus forgeBus) {
+        // Without a way to move ships there's nothing to do for them, and what's aboard travels as it would without
+        // Valkyrien Skies
+        if (!ShipTeleport.isAvailable()) return;
         forgeBus.addListener(ShipTravel::onLevelTick);
         forgeBus.addListener(VsCompat::onCelestialTravel);
         ValkyrienSkies.api().getPhysTickEvent().on(ShipConnections::onPhysTick);
