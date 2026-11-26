@@ -22,7 +22,7 @@ import shipwrights.genesis.space.Time;
 import shipwrights.genesis.space.client.map.OfflineCelestials;
 import shipwrights.genesis.util.schema.SchemaReferences;
 import shipwrights.genesis.space.client.TextureSlot;
-import shipwrights.genesis.space.client.texture.PlanetTextureSettings;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -100,7 +100,7 @@ public final class CelestialProject {
     /// Every texture of the game's own celestials, by location
     private final Map<ResourceLocation, byte[]> defaultTextures = new HashMap<>();
     /// How each texture that was generated was last made, by its location, so it can be made again with changes
-    private final Map<ResourceLocation, PlanetTextureSettings> generators = new TreeMap<>(Comparator.comparing(ResourceLocation::toString));
+    private final Map<ResourceLocation, TextureGeneratorSettings> generators = new TreeMap<>(Comparator.comparing(ResourceLocation::toString));
 
     /// A celestial as the game's own packs have it
     ///
@@ -140,7 +140,7 @@ public final class CelestialProject {
     }
 
     /// How generated textures were made, by their location
-    public Map<ResourceLocation, PlanetTextureSettings> generators() {
+    public Map<ResourceLocation, TextureGeneratorSettings> generators() {
         return generators;
     }
 
@@ -159,11 +159,11 @@ public final class CelestialProject {
         // The same components look for them, so each goes to the same slot. Taken out first, then put back, in case
         // where one goes is where another was.
         Map<ResourceLocation, byte[]> moved = new LinkedHashMap<>();
-        Map<ResourceLocation, PlanetTextureSettings> movedGenerators = new LinkedHashMap<>();
+        Map<ResourceLocation, TextureGeneratorSettings> movedGenerators = new LinkedHashMap<>();
         for (int i = 0; i < Math.min(from.size(), to.size()); i++) {
             byte[] png = textures.remove(from.get(i).location());
             if (png != null) moved.put(to.get(i).location(), png);
-            PlanetTextureSettings generator = generators.remove(from.get(i).location());
+            TextureGeneratorSettings generator = generators.remove(from.get(i).location());
             if (generator != null) movedGenerators.put(to.get(i).location(), generator);
         }
         textures.putAll(moved);
@@ -184,7 +184,7 @@ public final class CelestialProject {
     /// generated. PNGs aren't copied, as they're only ever replaced, never changed in place.
     public record Snapshot(Map<ResourceLocation, Map<CelestialDocuments.Document<?>, JsonElement>> celestials,
                            Map<ResourceLocation, byte[]> textures,
-                           Map<ResourceLocation, PlanetTextureSettings> generators) {}
+                           Map<ResourceLocation, TextureGeneratorSettings> generators) {}
 
     public Snapshot snapshot() {
         Map<ResourceLocation, Map<CelestialDocuments.Document<?>, JsonElement>> documents = new LinkedHashMap<>();
@@ -408,7 +408,7 @@ public final class CelestialProject {
             for (Map.Entry<String, JsonElement> entry : all.entrySet()) {
                 ResourceLocation location = ResourceLocation.tryParse(entry.getKey());
                 if (location == null) continue;
-                PlanetTextureSettings.CODEC.parse(JsonOps.INSTANCE, entry.getValue())
+                TextureGeneratorSettings.CODEC.parse(JsonOps.INSTANCE, entry.getValue())
                         .resultOrPartial(error -> LOGGER.warn("Couldn't read how {} was generated: {}", location, error))
                         .ifPresent(settings -> generators.put(location, settings));
             }
@@ -507,7 +507,7 @@ public final class CelestialProject {
         });
         if (!exporting && !generators.isEmpty()) {
             JsonObject all = new JsonObject();
-            generators.forEach((location, settings) -> PlanetTextureSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings)
+            generators.forEach((location, settings) -> TextureGeneratorSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings)
                     .resultOrPartial(error -> LOGGER.warn("Couldn't save how {} was generated: {}", location, error))
                     .ifPresent(json -> all.add(location.toString(), json)));
             files.put(GENERATORS_FILE, GSON.toJson(all).getBytes(StandardCharsets.UTF_8));
