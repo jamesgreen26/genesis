@@ -2,8 +2,8 @@ package shipwrights.genesis.space.client.texture;
 
 import org.jetbrains.annotations.Nullable;
 import shipwrights.genesis.space.client.CubeFace;
-import shipwrights.genesis.space.client.texture.PlanetTextureSettings.Group;
-import shipwrights.genesis.space.client.texture.PlanetTextureSettings.NoiseType;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings.Group;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings.NoiseType;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -15,12 +15,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.SplittableRandom;
 
-/// Makes the surface texture of a planet drawn as a cube, laid out as {@link CubeFace} has it, in the blocky,
-/// few-coloured look of the game's own: shapes of overlapping rectangles, colours banded by height, checkered dither
-/// where bands meet.
+/// Makes textures for celestials in the blocky, few-coloured look of the game's own: shapes of overlapping rectangles,
+/// colours banded by height, checkered dither where bands meet. Either the surface of a planet drawn as a cube, laid
+/// out as {@link CubeFace} has it, or a slice of a ring that tiles from side to side.
 ///
-/// The surface is first worked out smoothly, from {@linkplain PlanetTextureSettings.NoiseType whichever noise} the
-/// settings ask for, as it looks with no blockiness. Blocks then approximate that:
+/// The surface is first worked out smoothly, from {@linkplain NoiseType whichever noise} the settings ask for, as it
+/// looks with no blockiness. Blocks then approximate that:
 /// each takes the median of what it covers, so it follows whatever covers most of it and ignores details smaller than
 /// it is. Where blocks of different colours meet, each is dithered towards the other, a little way either side, as a
 /// transition between them.
@@ -30,11 +30,14 @@ import java.util.SplittableRandom;
 /// texture carries on across every edge without a seam. Blocks are placed on the cube likewise, so they fold over edges
 /// rather than stopping at them.
 ///
+/// A ring's slice is worked out the same way, from where each pixel is on a {@linkplain Strip cylinder}: its columns
+/// go around it and its rows along it. Its left and right edges meet on the cylinder, so it tiles without a seam.
+///
 /// Made in two steps: a {@link Layout}, which is the slow part and says which colour of which group each pixel is, then
 /// {@linkplain Layout#paint painted} in the palette's colours. Changing only the colours needs only the second.
 ///
 /// Pure Java, so it can run off the render thread.
-public final class PlanetTextureGenerator {
+public final class TextureGenerator {
     /// The frequency across the cube of each octave of noise
     private static final double[] OCTAVES = {1.0, 2.0, 4.0, 8.0};
     /// How big blocks are, in pixels on a face 128 across, at half blockiness
@@ -64,8 +67,12 @@ public final class PlanetTextureGenerator {
     /// Mixed into the seed for the cells of cellular noise, so they're drawn from a random of their own, and adding
     /// them changed nothing drawn from the main one
     private static final long CELLS_SALT = 0x5DEECE66DL;
-    /// The face size sizes are given for
+    /// The face size sizes are given for, or the size of a ring's slice
     private static final double REFERENCE_FACE = 128;
+    /// How much narrower than its length the cylinder a ring's slice is worked out on is, at no streaking and at full,
+    /// so how much more drawn out its shapes are around the ring than along it. At full, twice as drawn out as at none.
+    private static final double LEAST_STREAKED_GIRTH = 0.06;
+    private static final double MOST_STREAKED_GIRTH = 0.03;
     /// How far apart blocks are, on average, as a fraction of their size, so each overlaps its neighbours
     private static final double BLOCK_STEP = 0.55;
     /// How far each block's moved from where it'd be on a grid, at most, as a fraction of its size
@@ -103,20 +110,20 @@ public final class PlanetTextureGenerator {
     private static final double POLE_BAND = 0.05;
     private static final double SPECK_THRESHOLD = 0.33;
 
-    private PlanetTextureGenerator() {}
+    private TextureGenerator() {}
 
     /// The texture {@code settings} make, as {@code 0xAARRGGBB} pixels, row by row
-    public static int[] generate(PlanetTextureSettings settings) {
+    public static int[] generate(TextureGeneratorSettings settings) {
         return layout(settings).paint(settings);
     }
 
     /// Which colour of which group each pixel is, for {@code settings} in any colours
     ///
     /// @param settings what it's for, which it can be {@linkplain #paint painted} with, or with any settings that
-    ///                 have the {@linkplain PlanetTextureSettings#sameLayout same layout}
+    ///                 have the {@linkplain TextureGeneratorSettings#sameLayout same layout}
     /// @param codes    for each pixel, row by row, its group's ordinal in the high byte and its colour's index in the
     ///                 group in the low byte
-    public record Layout(PlanetTextureSettings settings, short[] codes) {
+    public record Layout(TextureGeneratorSettings settings, short[] codes) {
         public int width() {
             return settings.width();
         }
@@ -125,12 +132,12 @@ public final class PlanetTextureGenerator {
             return settings.height();
         }
 
-        public int[] paint(PlanetTextureSettings colors) {
+        public int[] paint(TextureGeneratorSettings colors) {
             if (!settings.sameLayout(colors)) throw new IllegalArgumentException("Not laid out for " + colors);
             int[] lookup = new int[Group.values().length << 8];
             for (Group group : Group.values()) {
                 List<Integer> groupColors = colors.colors(group);
-                for (int i = 0; i < groupColors.size(); i++) lookup[group.ordinal() << 8 | i] = 0xFF000000 | groupColors.get(i);
+                for (int i = 0; i < groupColors.size(); i++) lookup[group.ordinal() << 8 | i] = colors.argb(groupColors.get(i));
             }
             int[] pixels = new int[codes.length];
             for (int i = 0; i < codes.length; i++) pixels[i] = lookup[codes[i]];
@@ -138,31 +145,21 @@ public final class PlanetTextureGenerator {
         }
     }
 
-    public static Layout layout(PlanetTextureSettings settings) {
-        int face = settings.faceSize();
+    public static Layout layout(TextureGeneratorSettings settings) {
         int width = settings.width();
         int count = width * settings.height();
-        double scale = face / REFERENCE_FACE;
+        // Where each pixel is, and how many pixels make 2 across it, as the cube's faces and the ring's slice are
+        Surface where = switch (settings) {
+            case PlanetTextureSettings planet -> Cube.of(planet.faceSize());
+            case RingTextureSettings ring -> Strip.of(ring.size(), ring.streaking());
+        };
+        double scale = where.span() / REFERENCE_FACE;
         // Twice as big at full blockiness as halfway, and gone at none
         double blockScale = scale * 2 * settings.blockiness();
         SplittableRandom random = new SplittableRandom(settings.seed());
         Noise[] noise = new Noise[6];
         for (int i = 0; i < noise.length; i++) noise[i] = new Noise(random);
-
-        // Where each pixel is on the cube
-        double[] x = new double[count], y = new double[count], z = new double[count];
-        for (CubeFace cubeFace : CubeFace.values()) {
-            for (int row = 0; row < face; row++) {
-                for (int column = 0; column < face; column++) {
-                    double s = (column + 0.5) / face, t = (row + 0.5) / face;
-                    int index = (cubeFace.row * face + row) * width + cubeFace.column * face + column;
-                    x[index] = cubeFace.x(s, t);
-                    y[index] = cubeFace.y(s, t);
-                    z[index] = cubeFace.z(s, t);
-                }
-            }
-        }
-        Cube cube = new Cube(face, x, y, z);
+        double[] x = where.x(), y = where.y(), z = where.z();
 
         // The height as it is with no blockiness
         double[] smooth = new double[count];
@@ -177,8 +174,10 @@ public final class PlanetTextureGenerator {
             smooth[i] = surface.at(x[i] + wx, y[i] + wy, z[i] + wz);
         }
 
+        if (settings instanceof RingTextureSettings ring && ring.edgeBias() > 0) biasEdges(smooth, ring.size(), ring.edgeBias());
+
         // And in blocks that approximate it. The same blocks for everything, so patches and poles follow their edges.
-        Blocks blocks = cube.blocks(BLOCK_SIZE * blockScale, random);
+        Blocks blocks = where.blocks(BLOCK_SIZE * blockScale, random);
         double[] height = blocks == null ? smooth.clone() : blocks.median(smooth);
 
         // By rank, so every colour gets its share whatever the noise comes to
@@ -218,7 +217,7 @@ public final class PlanetTextureGenerator {
             }
         }
 
-        dither(cube, codes, smoothCodes, settings.ditherSpread() * DITHER_WIDTH * scale,
+        dither(where, codes, smoothCodes, settings.ditherSpread() * DITHER_WIDTH * scale,
                 settings.ditherCoverage(), noise[2]);
 
         int specks = settings.colors(Group.SPECKS).size();
@@ -251,7 +250,7 @@ public final class PlanetTextureGenerator {
     ///
     /// @param noise       the gradient noise every kind's drawn from, of which the first three are for the height
     /// @param persistence how much each octave counts compared with the one before
-    private static Height height(PlanetTextureSettings settings, Noise[] noise, double persistence) {
+    private static Height height(TextureGeneratorSettings settings, Noise[] noise, double persistence) {
         Octave perlin = (octave, x, y, z) -> noise[octave % 3].at(x, y, z);
         return switch (settings.noise()) {
             case PERLIN -> (x, y, z) -> octaves(perlin, persistence, 1, x, y, z);
@@ -311,6 +310,26 @@ public final class PlanetTextureGenerator {
         return total;
     }
 
+    /// Pushes the height of a ring's slice down towards its top and bottom edges, so they're drawn more in the lowest
+    /// of the first palette. By rank, so it's the same for any noise: at the edges, by {@code bias} of the whole range,
+    /// so at full they're below all but the rows just inside them, and mostly the very lowest; further in, less, by the
+    /// square of how far it is from halfway to them, so it eases off smoothly; and halfway between them, not at all.
+    ///
+    /// The heights are ranked again afterwards, so the first palette still takes its share of the slice, only more of
+    /// it near the edges and less between them.
+    ///
+    /// @param size the slice's size, so how many pixels are in each row
+    private static void biasEdges(double[] heights, int size, double bias) {
+        double[] sorted = heights.clone();
+        Arrays.sort(sorted);
+        for (int i = 0; i < heights.length; i++) {
+            // From 0 at either edge to 1 halfway between them
+            double fromEdge = 1 - Math.abs(2 * (i / size + 0.5) / size - 1);
+            double nearness = (1 - fromEdge) * (1 - fromEdge);
+            heights[i] = rank(sorted, heights[i]) - bias * nearness;
+        }
+    }
+
     private static short poleCode(double cap, int poles) {
         return code(Group.POLES, Math.min(poles - 1, (int) ((cap - POLE_EDGE) / POLE_BAND)));
     }
@@ -327,12 +346,12 @@ public final class PlanetTextureGenerator {
     /// they're dithered or not a stretch at a time. Dither narrows towards where it stops, rather than stopping short.
     ///
     /// @param coverage how much of the edges are dithered, from 0 to 1
-    private static void dither(Cube cube, short[] codes, short[] smoothCodes, double radius,
+    private static void dither(Surface surface, short[] codes, short[] smoothCodes, double radius,
                                double coverage, Noise noise) {
         if (radius < 0.5 || coverage <= 0) return;
         int count = codes.length;
-        int width = cube.face * CubeFace.COLUMNS;
-        int[] neighbours = cube.neighbours();
+        int width = surface.width();
+        int[] neighbours = surface.neighbours();
         double limit = radius * (1 + DITHER_SMOOTHNESS);
 
         // How far each pixel is from an edge of its colour, by the nearest pixel on one, and the colour across it
@@ -358,8 +377,8 @@ public final class PlanetTextureGenerator {
         double[] edgeNoise = new double[tail];
         for (int n = 0; n < tail; n++) {
             int i = queue[n];
-            edgeNoise[n] = noise.at(cube.x[i] * COVERAGE_FREQUENCY + 70, cube.y[i] * COVERAGE_FREQUENCY + 70,
-                    cube.z[i] * COVERAGE_FREQUENCY + 70);
+            edgeNoise[n] = noise.at(surface.x()[i] * COVERAGE_FREQUENCY + 70, surface.y()[i] * COVERAGE_FREQUENCY + 70,
+                    surface.z()[i] * COVERAGE_FREQUENCY + 70);
         }
         double[] sortedNoise = edgeNoise.clone();
         Arrays.sort(sortedNoise);
@@ -376,7 +395,7 @@ public final class PlanetTextureGenerator {
             for (int n = 0; n < 4; n++) {
                 int j = neighbours[i * 4 + n];
                 if (codes[j] != codes[i]) continue;
-                double reach = cube.distance(j, nearest[i]) + 0.5;
+                double reach = surface.distance(j, nearest[i]) + 0.5;
                 if (reach >= distance[j] || reach > limit) continue;
                 boolean queued = !Double.isInfinite(distance[j]);
                 distance[j] = reach;
@@ -436,14 +455,14 @@ public final class PlanetTextureGenerator {
     /// Which colour a height comes to: below the blend, the first palette's, spread over its share of the heights;
     /// above it, the second's, or in patches the patches'
     private record Bands(double blend, int first, int second, int patches) {
-        Bands(PlanetTextureSettings settings) {
+        Bands(TextureGeneratorSettings settings) {
             this(settings.blend(), settings.colors(Group.FIRST).size(), settings.colors(Group.SECOND).size(),
                     settings.colors(Group.PATCHES).size());
         }
 
         short code(double height, boolean patch) {
             Group group = group(height, patch);
-            return PlanetTextureGenerator.code(group, Math.clamp((int) scaled(height, group), 0, size(group) - 1));
+            return TextureGenerator.code(group, Math.clamp((int) scaled(height, group), 0, size(group) - 1));
         }
 
         private Group group(double height, boolean patch) {
@@ -466,8 +485,64 @@ public final class PlanetTextureGenerator {
         }
     }
 
+    /// The pixels of a texture, by where they are on what it's drawn on, in three dimensions, each of {@code x},
+    /// {@code y} and {@code z} from -1 to 1 across it
+    private sealed interface Surface permits Cube, Strip {
+        double[] x();
+
+        double[] y();
+
+        double[] z();
+
+        /// Pixels across the texture
+        int width();
+
+        /// How many pixels make 2 across the surface, from -1 to 1, which sizes are given for
+        int span();
+
+        /// The four pixels next to each, left, right, up and down, four to a pixel. Pixels on the surface's edge have
+        /// themselves for those that'd be off it.
+        int[] neighbours();
+
+        /// How far apart pixels {@code i} and {@code j} are, in pixels, as the crow flies
+        double distance(int i, int j);
+
+        /// Overlapping blocks about {@code size} pixels across, covering the surface, or null if they'd be smaller
+        /// than a pixel
+        @Nullable
+        Blocks blocks(double size, SplittableRandom random);
+    }
+
     /// The pixels of a cube's texture, by where they are on it
-    private record Cube(int face, double[] x, double[] y, double[] z) {
+    private record Cube(int face, double[] x, double[] y, double[] z) implements Surface {
+        static Cube of(int face) {
+            int width = face * CubeFace.COLUMNS;
+            int count = width * face * CubeFace.ROWS;
+            double[] x = new double[count], y = new double[count], z = new double[count];
+            for (CubeFace cubeFace : CubeFace.values()) {
+                for (int row = 0; row < face; row++) {
+                    for (int column = 0; column < face; column++) {
+                        double s = (column + 0.5) / face, t = (row + 0.5) / face;
+                        int index = (cubeFace.row * face + row) * width + cubeFace.column * face + column;
+                        x[index] = cubeFace.x(s, t);
+                        y[index] = cubeFace.y(s, t);
+                        z[index] = cubeFace.z(s, t);
+                    }
+                }
+            }
+            return new Cube(face, x, y, z);
+        }
+
+        @Override
+        public int width() {
+            return face * CubeFace.COLUMNS;
+        }
+
+        @Override
+        public int span() {
+            return face;
+        }
+
         /// Where pixel {@code i} is on the cube, in pixels from its corner, from 0 to the face's size
         double texelX(int i) {
             return (x[i] + 1) / 2 * face;
@@ -481,15 +556,15 @@ public final class PlanetTextureGenerator {
             return (z[i] + 1) / 2 * face;
         }
 
-        /// How far apart pixels {@code i} and {@code j} are on the cube, in pixels, as the crow flies
-        double distance(int i, int j) {
+        @Override
+        public double distance(int i, int j) {
             double dx = texelX(i) - texelX(j), dy = texelY(i) - texelY(j), dz = texelZ(i) - texelZ(j);
             return Math.sqrt(dx * dx + dy * dy + dz * dz);
         }
 
-        /// The four pixels next to each, left, right, up and down, four to a pixel: on the face beyond, where a pixel's
-        /// on an edge
-        int[] neighbours() {
+        /// On the face beyond, where a pixel's on an edge of its face, as the cube has no edges of its own
+        @Override
+        public int[] neighbours() {
             int width = face * CubeFace.COLUMNS;
             int[] neighbours = new int[x.length * 4];
             int[][] steps = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
@@ -534,9 +609,6 @@ public final class PlanetTextureGenerator {
             throw new IllegalStateException("Nowhere past " + cubeFace + " " + column + ", " + row);
         }
 
-        /// Overlapping blocks about {@code size} pixels across, covering the cube, or null if they'd be smaller than
-        /// a pixel.
-        ///
         /// Blocks are boxes in the cube's space, each of its own random size, moved about from a grid closer together
         /// than they are big, so they overlap. Where they do, the one on top, chosen at random, is shown, so they look
         /// like rectangles laid over one another. None of their edges go further than they do, so they don't line up
@@ -544,8 +616,8 @@ public final class PlanetTextureGenerator {
         ///
         /// Every block's at least big enough to reach the next along the grid, wherever both are moved to, so between
         /// them they cover the whole cube.
-        @Nullable
-        Blocks blocks(double size, SplittableRandom random) {
+        @Override
+        public @Nullable Blocks blocks(double size, SplittableRandom random) {
             if (size < MIN_BLOCK) return null;
             double step = size * BLOCK_STEP;
             double jitter = size * BLOCK_JITTER;
@@ -624,7 +696,127 @@ public final class PlanetTextureGenerator {
         }
     }
 
-    /// Blocks covering the cube: which pixels each covers, and which is on top at each pixel
+    /// The pixels of a ring's slice, by where they are on a cylinder around the y axis: its columns go around the
+    /// cylinder, so its left and right edges meet, and its rows go along it, from 1 at the top to -1 at the bottom.
+    ///
+    /// The cylinder's much less far around than it is long, by as much as streaking asks for: noise changes less around
+    /// it than along it, so its shapes are drawn out around it, into bands.
+    ///
+    /// Distances and blocks are in the slice's own pixels, not on the cylinder, so blocks stay square however it's
+    /// streaked.
+    private record Strip(int size, double[] x, double[] y, double[] z) implements Surface {
+        static Strip of(int size, double streaking) {
+            // Narrowed from as far around as 2 along, by as much as streaking asks for: evenly by ratio, so each step
+            // of the setting draws shapes out by as much more as the last
+            double girth = LEAST_STREAKED_GIRTH * Math.pow(MOST_STREAKED_GIRTH / LEAST_STREAKED_GIRTH, streaking);
+            double radius = 1 / Math.PI * girth;
+            int count = size * size;
+            double[] x = new double[count], y = new double[count], z = new double[count];
+            for (int row = 0; row < size; row++) {
+                for (int column = 0; column < size; column++) {
+                    double angle = 2 * Math.PI * (column + 0.5) / size;
+                    int index = row * size + column;
+                    x[index] = radius * Math.cos(angle);
+                    y[index] = 1 - 2 * (row + 0.5) / size;
+                    z[index] = radius * Math.sin(angle);
+                }
+            }
+            return new Strip(size, x, y, z);
+        }
+
+        @Override
+        public int width() {
+            return size;
+        }
+
+        @Override
+        public int span() {
+            return size;
+        }
+
+        /// Around the cylinder from the left and right edges, and themselves past the top and bottom
+        @Override
+        public int[] neighbours() {
+            int[] neighbours = new int[size * size * 4];
+            for (int row = 0; row < size; row++) {
+                for (int column = 0; column < size; column++) {
+                    int index = row * size + column;
+                    neighbours[index * 4] = row * size + Math.floorMod(column - 1, size);
+                    neighbours[index * 4 + 1] = row * size + (column + 1) % size;
+                    neighbours[index * 4 + 2] = row > 0 ? index - size : index;
+                    neighbours[index * 4 + 3] = row < size - 1 ? index + size : index;
+                }
+            }
+            return neighbours;
+        }
+
+        /// The shorter way around, across the left and right edges or not
+        @Override
+        public double distance(int i, int j) {
+            int across = Math.abs(i % size - j % size);
+            double dx = Math.min(across, size - across), dy = i / size - j / size;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        /// As the cube's blocks are, only in the slice's two dimensions, and a whole number of them around, so they
+        /// carry on across the left and right edges as the texture does
+        @Override
+        public @Nullable Blocks blocks(double size, SplittableRandom random) {
+            if (size < MIN_BLOCK) return null;
+            double jitter = size * BLOCK_JITTER;
+            double stepDown = size * BLOCK_STEP;
+            int columns = Math.max(1, (int) Math.round(this.size / stepDown));
+            double[] step = {this.size / (double) columns, stepDown};
+            double[] minExtent = {step[0] + 2 * jitter, step[1] + 2 * jitter};
+            double[] maxExtent = {Math.max(minExtent[0], size * BLOCK_MAX), Math.max(minExtent[1], size * BLOCK_MAX)};
+            double[] phase = {random.nextDouble() * step[0], random.nextDouble() * step[1]};
+            double quantum = size * BLOCK_QUANTUM;
+            // Not small ones, whose edges it would only pull into line with one another
+            boolean rounded = quantum >= 2;
+
+            // Down as far as a block could reach the slice
+            int firstRow = (int) Math.floor((-jitter - maxExtent[1] - phase[1]) / step[1]);
+            int lastRow = (int) Math.ceil((this.size + jitter - phase[1]) / step[1]);
+            Blocks blocks = new Blocks(x.length);
+            double[] start = new double[2], end = new double[2];
+            for (int row = firstRow; row <= lastRow; row++) {
+                for (int column = 0; column < columns; column++) {
+                    int[] cells = {column, row};
+                    for (int axis = 0; axis < 2; axis++) {
+                        start[axis] = phase[axis] + cells[axis] * step[axis] + (random.nextDouble() * 2 - 1) * jitter;
+                        end[axis] = start[axis] + minExtent[axis] + random.nextDouble() * (maxExtent[axis] - minExtent[axis]);
+                        // Only ever outwards, so they still cover the slice between them
+                        if (rounded) {
+                            start[axis] = Math.floor(start[axis] / quantum) * quantum;
+                            end[axis] = Math.ceil(end[axis] / quantum) * quantum;
+                        }
+                    }
+                    paint(start, end, random.nextDouble(), blocks);
+                }
+            }
+            return blocks;
+        }
+
+        /// Adds the block from {@code start} to {@code end}, in pixels from the slice's top left corner, to
+        /// {@code blocks}, wrapping around from one side to the other: pixels are covered whose middles are from its
+        /// start to before its end
+        private void paint(double[] start, double[] end, double priority, Blocks blocks) {
+            int block = blocks.begin();
+            int columnFrom = (int) Math.ceil(start[0] - 0.5);
+            // No further than once around
+            int columnTo = Math.min((int) Math.ceil(end[0] - 0.5) - 1, columnFrom + size - 1);
+            int rowFrom = Math.max(0, (int) Math.ceil(start[1] - 0.5));
+            int rowTo = Math.min(size - 1, (int) Math.ceil(end[1] - 0.5) - 1);
+            for (int row = rowFrom; row <= rowTo; row++) {
+                for (int column = columnFrom; column <= columnTo; column++) {
+                    blocks.cover(block, row * size + Math.floorMod(column, size), priority);
+                }
+            }
+            blocks.end();
+        }
+    }
+
+    /// Blocks covering the texture: which pixels each covers, and which is on top at each pixel
     private static final class Blocks {
         /// The pixels each block covers, one block after another, and where each block's start
         private int[] pixels = new int[1024];
@@ -870,9 +1062,11 @@ public final class PlanetTextureGenerator {
         }
     }
 
-    /// {@code pixels}, {@code 0xAARRGGBB} row by row, as a PNG, without alpha
-    public static byte[] png(int width, int height, int[] pixels) {
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+    /// {@code pixels}, {@code 0xAARRGGBB} row by row, as a PNG
+    ///
+    /// @param alpha whether to keep their alpha, or leave it out, as for a texture that's opaque throughout
+    public static byte[] png(int width, int height, int[] pixels, boolean alpha) {
+        BufferedImage image = new BufferedImage(width, height, alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         image.setRGB(0, 0, width, height, pixels, 0, width);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {

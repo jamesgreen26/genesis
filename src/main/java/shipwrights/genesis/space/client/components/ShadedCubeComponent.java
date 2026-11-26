@@ -38,6 +38,7 @@ import shipwrights.genesis.space.client.CelestialRenderContext;
 import shipwrights.genesis.space.client.CelestialVisualizer;
 import shipwrights.genesis.space.client.CubeFace;
 import shipwrights.genesis.space.client.TextureSlot;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings;
 import shipwrights.genesis.space.client.shading.CelestialShadows;
 import shipwrights.genesis.space.client.shading.ShadowVolume;
 import shipwrights.genesis.space.math.OBB;
@@ -85,7 +86,7 @@ public record ShadedCubeComponent(
         return List.of(
                 new TextureSlot(texture.withPath(path -> "textures/" + path + ".png"),
                         Component.translatable("genesis.texture.shaded_cube"), true,
-                        Component.translatable("genesis.texture.shaded_cube.hint"), true),
+                        Component.translatable("genesis.texture.shaded_cube.hint"), TextureGeneratorSettings.Kind.PLANET),
                 new TextureSlot(texture.withPath(path -> "textures/" + path + "_emissive.png"),
                         Component.translatable("genesis.texture.shaded_cube_emissive"), false,
                         Component.translatable("genesis.texture.shaded_cube_emissive.hint"))

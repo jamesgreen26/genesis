@@ -29,7 +29,7 @@ import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.client.CelestialVisualizer;
 import shipwrights.genesis.space.client.TextureSlot;
 import shipwrights.genesis.space.client.map.OfflineCelestials;
-import shipwrights.genesis.space.client.texture.PlanetTextureSettings;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -567,7 +567,7 @@ public final class EditorPanel {
                                 button -> {
                                     // What generating replaces can be had back on its own
                                     finishStep();
-                                    generator.toggle(slot.location());
+                                    generator.toggle(slot);
                                     form.requestRebuild();
                                 })
                         .size(56, 16)
@@ -591,7 +591,7 @@ public final class EditorPanel {
 
             previews.size(slot.location()).ifPresent(size -> rows.add(new FormList.Row(font,
                     Component.translatable("genesis.editor.textures.size", size.width(), size.height()), 1, null, List.of(), 0x909090)));
-            if (generating) rows.addAll(generator.rows(font, slot.location(), form::requestRebuild));
+            if (generating) rows.addAll(generator.rows(font, slot, form::requestRebuild));
         }
         return rows;
     }
@@ -651,7 +651,7 @@ public final class EditorPanel {
     }
 
     /// Puts a texture just generated in place, remembering how it was made
-    private void takeGenerated(ResourceLocation location, byte[] png, PlanetTextureSettings settings) {
+    private void takeGenerated(ResourceLocation location, byte[] png, TextureGeneratorSettings settings) {
         boolean had = project.textures().containsKey(location);
         boolean wasChanged = project.isChangedTexture(location);
         boolean resized = previews.size(location)

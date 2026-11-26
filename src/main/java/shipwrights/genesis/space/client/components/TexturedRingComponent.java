@@ -35,6 +35,7 @@ import shipwrights.genesis.space.client.CelestialVisualizer;
 import shipwrights.genesis.space.client.TextureSlot;
 import shipwrights.genesis.space.client.shading.CelestialShadows;
 import shipwrights.genesis.space.client.shading.ShadowVolume;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings;
 import shipwrights.genesis.space.math.OBB;
 import shipwrights.genesis.util.MoreCodecs;
 import shipwrights.genesis.util.schema.Schema;
@@ -107,7 +108,7 @@ public record TexturedRingComponent(
     public List<TextureSlot> textures(ResourceLocation celestialId) {
         return List.of(new TextureSlot(textureLocation(celestialId),
                 Component.translatable("genesis.texture.textured_ring"), true,
-                Component.translatable("genesis.texture.textured_ring.hint")));
+                Component.translatable("genesis.texture.textured_ring.hint"), TextureGeneratorSettings.Kind.RING));
     }
 
     @Override

@@ -4,8 +4,8 @@ import com.mojang.serialization.JsonOps;
 import org.junit.jupiter.api.Test;
 import shipwrights.genesis.space.client.CubeFace;
 import shipwrights.genesis.space.client.CubeFaceTest;
-import shipwrights.genesis.space.client.texture.PlanetTextureSettings.Group;
-import shipwrights.genesis.space.client.texture.PlanetTextureSettings.NoiseType;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings.Group;
+import shipwrights.genesis.space.client.texture.TextureGeneratorSettings.NoiseType;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -58,16 +58,16 @@ class PlanetTextureGeneratorTest {
 
     @Test
     void isThreeFacesWideAndTwoHigh() {
-        assertEquals(FACE * 3 * FACE * 2, PlanetTextureGenerator.generate(settings(Kind.DEFAULT, 1)).length);
+        assertEquals(FACE * 3 * FACE * 2, TextureGenerator.generate(settings(Kind.DEFAULT, 1)).length);
     }
 
     @Test
     void theSameSeedMakesTheSamePlanet() {
         for (Kind preset : Kind.values()) {
-            assertArrayEquals(PlanetTextureGenerator.generate(settings(preset, 42)),
-                    PlanetTextureGenerator.generate(settings(preset, 42)), preset.toString());
-            assertFalse(Arrays.equals(PlanetTextureGenerator.generate(settings(preset, 42)),
-                    PlanetTextureGenerator.generate(settings(preset, 43))), preset.toString());
+            assertArrayEquals(TextureGenerator.generate(settings(preset, 42)),
+                    TextureGenerator.generate(settings(preset, 42)), preset.toString());
+            assertFalse(Arrays.equals(TextureGenerator.generate(settings(preset, 42)),
+                    TextureGenerator.generate(settings(preset, 43))), preset.toString());
         }
     }
 
@@ -78,7 +78,7 @@ class PlanetTextureGeneratorTest {
             Set<Integer> palette = new HashSet<>();
             settings.palette().values().forEach(colors -> colors.forEach(color -> palette.add(0xFF000000 | color)));
             Set<Integer> used = new HashSet<>();
-            for (int pixel : PlanetTextureGenerator.generate(settings)) used.add(pixel);
+            for (int pixel : TextureGenerator.generate(settings)) used.add(pixel);
             assertTrue(palette.containsAll(used), preset.toString());
             for (Group group : List.of(Group.FIRST, Group.SECOND)) {
                 // Not the first palette when blended away
@@ -95,8 +95,8 @@ class PlanetTextureGeneratorTest {
         PlanetTextureSettings settings = settings(Kind.EARTHLIKE, 3);
         PlanetTextureSettings recoloured = settings.withColor(Group.FIRST, 0, 0x123456);
         assertTrue(settings.sameLayout(recoloured));
-        assertArrayEquals(PlanetTextureGenerator.generate(recoloured),
-                PlanetTextureGenerator.layout(settings).paint(recoloured));
+        assertArrayEquals(TextureGenerator.generate(recoloured),
+                TextureGenerator.layout(settings).paint(recoloured));
     }
 
     /// Colours change no more across the cube's edges than between any two pixels side by side within a face
@@ -105,7 +105,7 @@ class PlanetTextureGeneratorTest {
         // Several seeds, as blocks are placed by them, and only some might come out wrong along an edge
         for (Kind preset : Kind.values()) for (long seed : new long[]{1, 3, 11}) {
             PlanetTextureSettings settings = settings(preset, seed);
-            int[] pixels = PlanetTextureGenerator.generate(settings);
+            int[] pixels = TextureGenerator.generate(settings);
             int width = settings.width();
 
             double seams = 0;
@@ -155,7 +155,7 @@ class PlanetTextureGeneratorTest {
         PlanetTextureSettings settings = settings(Kind.DEFAULT, 13);
         List<int[]> surfaces = new java.util.ArrayList<>();
         for (NoiseType noise : NoiseType.values()) {
-            int[] pixels = PlanetTextureGenerator.generate(settings.withNoise(noise));
+            int[] pixels = TextureGenerator.generate(settings.withNoise(noise));
             for (int[] other : surfaces) assertFalse(Arrays.equals(pixels, other), noise.toString());
             surfaces.add(pixels);
         }
@@ -174,9 +174,9 @@ class PlanetTextureGeneratorTest {
     @Test
     void writesAPngOfItsSize() throws IOException {
         PlanetTextureSettings settings = settings(Kind.PLAIN, 5);
-        int[] pixels = PlanetTextureGenerator.generate(settings);
+        int[] pixels = TextureGenerator.generate(settings);
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(
-                PlanetTextureGenerator.png(settings.width(), settings.height(), pixels)));
+                TextureGenerator.png(settings.width(), settings.height(), pixels, false)));
         assertEquals(settings.width(), image.getWidth());
         assertEquals(settings.height(), image.getHeight());
         assertEquals(pixels[1234], image.getRGB(1234 % settings.width(), 1234 / settings.width()));
@@ -185,8 +185,17 @@ class PlanetTextureGeneratorTest {
     @Test
     void settingsSurviveBeingSaved() {
         PlanetTextureSettings settings = settings(Kind.EARTHLIKE, -9).withNoise(NoiseType.VORONOI).withBlend(0.4).withNoisiness(0.3).withBlockiness(0.7).withDitherSpread(0.9).withDitherCoverage(0.3);
-        var json = PlanetTextureSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).getOrThrow();
-        assertEquals(settings, PlanetTextureSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+        var json = TextureGeneratorSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).getOrThrow();
+        assertEquals(settings, TextureGeneratorSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+    }
+
+    /// Saved before there was more than one kind, settings have no type, and are a planet's
+    @Test
+    void settingsWithoutATypeAreAPlanets() {
+        PlanetTextureSettings settings = settings(Kind.EARTHLIKE, 4);
+        var json = TextureGeneratorSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).getOrThrow().getAsJsonObject();
+        assertEquals("planet", json.remove("type").getAsString());
+        assertEquals(settings, TextureGeneratorSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
     }
 
     @Test
@@ -196,7 +205,7 @@ class PlanetTextureGeneratorTest {
                     .withColors(Group.SPECKS, List.of());
             Set<Integer> first = new HashSet<>();
             settings.colors(Group.FIRST).forEach(color -> first.add(0xFF000000 | color));
-            int[] pixels = PlanetTextureGenerator.generate(settings);
+            int[] pixels = TextureGenerator.generate(settings);
             double share = Arrays.stream(pixels).filter(first::contains).count() / (double) pixels.length;
             // Give or take dither where the palettes meet
             assertEquals(blend, share, 0.05, () -> "blend " + blend);
@@ -209,8 +218,8 @@ class PlanetTextureGeneratorTest {
         for (NoiseType noise : NoiseType.values()) {
             PlanetTextureSettings settings = settings(Kind.SMOOTH, 8).withNoise(noise).withDitherSpread(0)
                     .withColors(Group.SPECKS, List.of());
-            double calm = changesBetweenNeighbours(PlanetTextureGenerator.generate(settings.withNoisiness(0)));
-            double noisy = changesBetweenNeighbours(PlanetTextureGenerator.generate(settings.withNoisiness(1)));
+            double calm = changesBetweenNeighbours(TextureGenerator.generate(settings.withNoisiness(0)));
+            double noisy = changesBetweenNeighbours(TextureGenerator.generate(settings.withNoisiness(1)));
             assertTrue(noisy > calm * 1.5, () -> noise + ": " + calm + " calm, " + noisy + " noisy");
         }
     }
@@ -229,9 +238,9 @@ class PlanetTextureGeneratorTest {
         for (double blockiness : new double[]{0.25, 0.5, 1}) {
             PlanetTextureSettings blocky = settings(Kind.DEFAULT, 6).withBlockiness(blockiness)
                     .withColors(Group.SPECKS, List.of());
-            int[] blocks = PlanetTextureGenerator.generate(blocky);
-            double own = agreement(blocky, blocks, PlanetTextureGenerator.generate(blocky.withBlockiness(0)));
-            double other = agreement(blocky, blocks, PlanetTextureGenerator.generate(blocky.withBlockiness(0).withSeed(60)));
+            int[] blocks = TextureGenerator.generate(blocky);
+            double own = agreement(blocky, blocks, TextureGenerator.generate(blocky.withBlockiness(0)));
+            double other = agreement(blocky, blocks, TextureGenerator.generate(blocky.withBlockiness(0).withSeed(60)));
             assertTrue(own > 0.75 && own > other + 0.2,
                     () -> "At " + blockiness + ", " + own + " within a band of its own surface, " + other + " of another");
         }
@@ -250,13 +259,13 @@ class PlanetTextureGeneratorTest {
     void ditherHugsTheEdgesBetweenColours() {
         PlanetTextureSettings settings = settings(Kind.DEFAULT, 9).withColors(Group.SPECKS, List.of())
                 .withDitherCoverage(1);
-        int[] hard = PlanetTextureGenerator.generate(settings.withDitherSpread(0));
+        int[] hard = TextureGenerator.generate(settings.withDitherSpread(0));
         int width = settings.width();
         // As far as dither reaches at full, on these faces, past the edge's own pixel
         int reach = 8 * FACE / 128 * 3 / 2 + 1;
         int previous = 0;
         for (double dither : new double[]{0.25, 0.5, 1}) {
-            int[] dithered = PlanetTextureGenerator.generate(settings.withDitherSpread(dither));
+            int[] dithered = TextureGenerator.generate(settings.withDitherSpread(dither));
             int changed = 0;
             for (CubeFace face : CubeFace.values()) {
                 for (int row = 0; row < FACE; row++) {
@@ -289,8 +298,8 @@ class PlanetTextureGeneratorTest {
     void ditherThinsAwayFromTheEdge() {
         PlanetTextureSettings settings = settings(Kind.DEFAULT, 12).withColors(Group.SPECKS, List.of())
                 .withDitherSpread(1).withDitherCoverage(1);
-        int[] hard = PlanetTextureGenerator.generate(settings.withDitherSpread(0));
-        int[] dithered = PlanetTextureGenerator.generate(settings);
+        int[] hard = TextureGenerator.generate(settings.withDitherSpread(0));
+        int[] dithered = TextureGenerator.generate(settings);
         int width = settings.width();
         // How many pixels changed, by how far they are from the nearest edge in the undithered texture, within faces
         int[] changed = new int[4], all = new int[4];
@@ -321,11 +330,11 @@ class PlanetTextureGeneratorTest {
     @Test
     void coverageIsHowMuchOfTheEdgesAreDithered() {
         PlanetTextureSettings settings = settings(Kind.DEFAULT, 10).withColors(Group.SPECKS, List.of());
-        int[] hard = PlanetTextureGenerator.generate(settings.withDitherSpread(0));
-        assertArrayEquals(hard, PlanetTextureGenerator.generate(settings.withDitherCoverage(0)));
+        int[] hard = TextureGenerator.generate(settings.withDitherSpread(0));
+        assertArrayEquals(hard, TextureGenerator.generate(settings.withDitherCoverage(0)));
         int previous = 0;
         for (double coverage : new double[]{0.25, 0.5, 0.75, 1}) {
-            int[] dithered = PlanetTextureGenerator.generate(settings.withDitherCoverage(coverage));
+            int[] dithered = TextureGenerator.generate(settings.withDitherCoverage(coverage));
             int changed = 0;
             for (int i = 0; i < hard.length; i++) if (dithered[i] != hard[i]) changed++;
             int changedAt = changed, before = previous;
