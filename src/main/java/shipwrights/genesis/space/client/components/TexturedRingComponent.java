@@ -52,7 +52,9 @@ import java.util.concurrent.ConcurrentHashMap;
 ///
 /// The texture is {@code genesis:textures/celestials/<namespace>/<path>_ring.png}, named after the celestial's id. It's a slice of
 /// the ring, with the ring's outer edge at the top and its inner edge at the bottom, repeated along each side of the
-/// ring from the middle of the side. Where two sides meet at a corner, each is cut off at the diagonal.
+/// ring from the middle of the side. Where two sides meet at a corner, each is cut off at the diagonal, and since the
+/// texture needn't line up there, for a few of its pixels either side of the diagonal it's dithered between how each
+/// side lays it out, so the two sides look the same along it.
 ///
 /// List it after the celestial's {@link ShadedCubeComponent}, so that it's drawn over the cube where it passes in
 /// front.
@@ -148,6 +150,7 @@ public record TexturedRingComponent(
         shader.safeGetUniform("LocalMat").set(localToDrawn);
         shader.safeGetUniform("CameraPosition").set((float) cameraPosition.x, (float) cameraPosition.y, (float) cameraPosition.z);
         shader.safeGetUniform("HalfSize").set(halfSize);
+        shader.safeGetUniform("OuterEdge").set(outer / (outer - inner));
         CelestialShadows.setUniforms(shader,
                 computeShadows(registry, toRender, position, rotation, starPosition.get(), time), new Matrix4f());
 

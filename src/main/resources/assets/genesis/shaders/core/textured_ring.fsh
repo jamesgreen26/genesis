@@ -16,6 +16,12 @@ uniform sampler2D Sampler0;
 uniform vec3 CameraPosition;
 // Half the size of the cube the ring is around
 uniform float HalfSize;
+// How far the ring's outer edge is from the middle of the celestial, in units of the ring's width
+uniform float OuterEdge;
+
+// How far either side of the diagonal where two sides of the ring meet the texture's blended between them, in its
+// pixels
+const float CORNER_BLEND = 3.0;
 
 out vec4 fragColor;
 
@@ -33,13 +39,45 @@ bool behindCube() {
     return tNear < tFar && tFar > 0.0 && tNear < 1.0;
 }
 
+// Ordered dither thresholds, in sixteenths, for each pixel of a 4×4 tile, row by row
+const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+
+// The ordered dither threshold for a pixel, from 0 to 1
+float bayer(ivec2 pixel) {
+    return (BAYER[(pixel.y & 3) * 4 + (pixel.x & 3)] + 0.5) / 16.0;
+}
+
+// The colour of the texture as it's laid out along a side, at a point given as how far along the side it is from its
+// middle and how far out from the middle of the celestial, both in units of the ring's width
+vec4 sampleSide(vec2 size, float along, float outwards) {
+    // A slice of the ring, repeated along it with its pixels kept square, and with the middle of a slice in the
+    // middle of each side. Clamped across, as a point past a side's end can be past the ring's edges on that side.
+    return texture(Sampler0, vec2(0.5 + along * size.y / size.x, clamp(OuterEdge - outwards, 0.0, 1.0)));
+}
+
 void main() {
     if (behindCube()) discard;
 
-    // The texture is a slice of the ring, repeated along it with its pixels kept square, and with the middle of a
-    // slice in the middle of each side
-    ivec2 size = textureSize(Sampler0, 0);
-    vec4 color = texture(Sampler0, vec2(0.5 + texCoord.x * float(size.y) / float(size.x), texCoord.y));
+    // Each side lays the texture out from its own middle, so where two meet, along the diagonal from one corner of
+    // the ring to the other, they needn't line up. Near there, the texture's drawn partly as the side it's on lays it
+    // out and partly as the side across the diagonal would, dithered between them: half and half on the diagonal, so
+    // either side of it look the same, and less and less of the other side further from it.
+    //
+    // Worked out at the middle of the texture's pixel this is in, on its own side, so each pixel's one colour.
+    vec2 size = vec2(textureSize(Sampler0, 0));
+    vec2 texel = floor(vec2((0.5 + texCoord.x * size.y / size.x) * size.x, texCoord.y * size.y));
+    float along = ((texel.x + 0.5) / size.x - 0.5) * size.x / size.y;
+    float outwards = OuterEdge - (texel.y + 0.5) / size.y;
+    vec4 color = sampleSide(size, along, outwards);
+
+    // How far from the diagonal it is, in pixels, and how much of it's drawn as its own side lays the texture out
+    float fromDiagonal = (outwards - abs(along)) * size.y;
+    float own = 0.5 + 0.5 * clamp(fromDiagonal / CORNER_BLEND, 0.0, 1.0);
+    if (bayer(ivec2(texel)) > own) {
+        // The side across the diagonal is turned a quarter from this one: how far out from the middle this is, it's
+        // as far along, and how far along this is, as far out
+        color = sampleSide(size, -sign(along) * outwards, abs(along));
+    }
     if (color.a <= 0.0) discard;
 
     // A shadow takes away all of the star's light and leaves the rest, making the ring as dark in shadow as the night
