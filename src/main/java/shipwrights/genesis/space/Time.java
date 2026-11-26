@@ -25,6 +25,8 @@ public record Time(long ticks, float partialTick) {
     }
 
     public double simple() {
-        return ticks() + partialTick();
+        // In double precision throughout: a long and a float added together are a float, which loses whole ticks once
+        // there have been a few million
+        return ticks() + (double) partialTick();
     }
 }
