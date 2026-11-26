@@ -1,5 +1,6 @@
 package shipwrights.genesis.mixin;
 
+import net.minecraft.Util;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.BlockPos;
@@ -19,10 +20,45 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shipwrights.genesis.GenesisMod;
+import shipwrights.genesis.space.TimeSmoothing;
 import shipwrights.genesis.worldgen.FallbackBiome;
 
 @Mixin(ClientLevel.class)
-public abstract class ClientLevelMixin {
+public abstract class ClientLevelMixin implements TimeSmoothing.Smoothed {
+    @Unique
+    private final TimeSmoothing genesis$timeSmoothing = new TimeSmoothing();
+    @Unique
+    private boolean genesis$tickingTime;
+
+    @Override
+    public double genesis$dayTimeOffset() {
+        return genesis$timeSmoothing.offset(genesis$nowMillis());
+    }
+
+    @Unique
+    private static double genesis$nowMillis() {
+        return Util.getNanos() / 1e6;
+    }
+
+    @Inject(method = "tickTime", at = @At("HEAD"))
+    private void genesis$startTickingTime(CallbackInfo ci) {
+        genesis$tickingTime = true;
+    }
+
+    @Inject(method = "tickTime", at = @At("TAIL"))
+    private void genesis$stopTickingTime(CallbackInfo ci) {
+        genesis$tickingTime = false;
+    }
+
+    /// Smooths over the day time being set other than by ticking, which is the server correcting it
+    @Inject(method = "setDayTime", at = @At("HEAD"))
+    private void genesis$smoothDayTimeCorrection(long time, CallbackInfo ci) {
+        if (genesis$tickingTime) return;
+        ClientLevel level = (ClientLevel) (Object) this;
+        // Negative while the daylight cycle's off
+        genesis$timeSmoothing.jumped(Math.abs(time) - level.getDayTime(), genesis$nowMillis());
+    }
+
     @Unique
     private static final ResourceKey<Biome> GENESIS$GEOTHERMAL_DEPTHS =
             ResourceKey.create(Registries.BIOME, GenesisMod.id("moon_geothermal_depths"));
