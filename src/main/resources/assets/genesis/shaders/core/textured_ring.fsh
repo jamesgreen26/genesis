@@ -26,6 +26,9 @@ uniform float HalfSize;
 uniform float OuterEdge;
 // How wide the ring is, from its inner edge to its outer, in the celestial's local space
 uniform float RingWidth;
+// How far the texture's slid along each side, in the direction it runs along them, as the ring rotates, in units of
+// the ring's width
+uniform float Slide;
 
 // How far either side of the diagonal where two sides of the ring meet the texture's blended between them, in its
 // pixels
@@ -63,8 +66,9 @@ float bayer(ivec2 pixel) {
 // middle and how far out from the middle of the celestial, both in units of the ring's width
 vec4 sampleSide(vec2 size, float along, float outwards) {
     // A slice of the ring, repeated along it with its pixels kept square, and with the middle of a slice in the
-    // middle of each side. Clamped across, as a point past a side's end can be past the ring's edges on that side.
-    return texture(Sampler0, vec2(0.5 + along * size.y / size.x, clamp(OuterEdge - outwards, 0.0, 1.0)));
+    // middle of each side, slid along it as far as the ring's rotated. Clamped across, as a point past a side's end
+    // can be past the ring's edges on that side.
+    return texture(Sampler0, vec2(0.5 + (along - Slide) * size.y / size.x, clamp(OuterEdge - outwards, 0.0, 1.0)));
 }
 
 void main() {
@@ -75,10 +79,11 @@ void main() {
     // out and partly as the side across the diagonal would, dithered between them: half and half on the diagonal, so
     // either side of it look the same, and less and less of the other side further from it.
     //
-    // Worked out at the middle of the texture's pixel this is in, on its own side, so each pixel's one colour.
+    // Worked out at the middle of the texture's pixel this is in, on its own side, so each pixel's one colour. Its
+    // pixels move with it as it slides, so it slides smoothly rather than a pixel at a time.
     vec2 size = vec2(textureSize(Sampler0, 0));
-    vec2 texel = floor(vec2((0.5 + texCoord.x * size.y / size.x) * size.x, texCoord.y * size.y));
-    float along = ((texel.x + 0.5) / size.x - 0.5) * size.x / size.y;
+    vec2 texel = floor(vec2((0.5 + (texCoord.x - Slide) * size.y / size.x) * size.x, texCoord.y * size.y));
+    float along = ((texel.x + 0.5) / size.x - 0.5) * size.x / size.y + Slide;
     float outwards = OuterEdge - (texel.y + 0.5) / size.y;
     vec4 color = sampleSide(size, along, outwards);
 

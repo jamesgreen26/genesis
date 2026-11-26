@@ -65,13 +65,21 @@ import java.util.concurrent.ConcurrentHashMap;
 /// @param outerSize the length of the sides of the ring's outer edge, as a multiple of the celestial's size
 /// @param axis      which of the celestial's own axes the ring is around. Around {@code y}, as it is unless told
 ///                  otherwise, it's in the plane of the celestial's equator.
+/// @param rotationSpeed how many times a day, of 24000 ticks, what's in the ring goes around it, as though orbiting:
+///                      the texture slides along each side, from one side onto the next, in the direction it runs
+///                      along them, clockwise seen from the positive end of the axis, or the other way if negative. It
+///                      slides as fast everywhere across the ring, going around once at that speed at the ring's middle,
+///                      so nearer its shorter inner edge, sooner, and nearer its longer outer edge, later.
 @Mod.EventBusSubscriber(modid = GenesisMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public record TexturedRingComponent(
         double innerSize,
         double outerSize,
-        Axis axis
+        Axis axis,
+        double rotationSpeed
 ) implements CelestialVisualizer.Component {
     public static final ResourceLocation TYPE = GenesisMod.id("textured_ring");
+    /// How long a day is that rotation speeds are per, in ticks: as long as the overworld's
+    private static final double DAY = 24000;
 
     /// An axis of the celestial a ring can be around, in the celestial's local space
     public enum Axis {
@@ -156,19 +164,21 @@ public record TexturedRingComponent(
         Vector3d cameraPosition = placement.rotation().conjugate(new Quaterniond())
                 .transform(placement.position().negate(new Vector3d()));
 
+        ResourceLocation texture = textureLocation(registry.getKey(toRender));
+        // Made before it's bound, and made afresh if the texture's changed
+        RingLodTextures.Lod lod = RingLodTextures.of(texture);
+
         ShaderInstance shader = ringShader;
         shader.safeGetUniform("LocalMat").set(localToDrawn);
         shader.safeGetUniform("CameraPosition").set((float) cameraPosition.x, (float) cameraPosition.y, (float) cameraPosition.z);
         shader.safeGetUniform("HalfSize").set(halfSize);
         shader.safeGetUniform("OuterEdge").set(outer / (outer - inner));
         shader.safeGetUniform("RingWidth").set(outer - inner);
+        shader.safeGetUniform("Slide").set(slide(time, lod.repeat()));
         CelestialShadows.setUniforms(shader,
                 computeShadows(registry, toRender, position, rotation, starPosition.get(), time), new Matrix4f());
 
         MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
-        ResourceLocation texture = textureLocation(registry.getKey(toRender));
-        // Made before it's bound, and made afresh if the texture's changed
-        RingLodTextures.of(texture);
         RenderType renderType = RENDER_TYPES.computeIfAbsent(texture, RenderTypes::ring);
         VertexConsumer buffer = bufferSource.getBuffer(renderType);
 
@@ -181,6 +191,18 @@ public record TexturedRingComponent(
 
         // Flush now, while the uniforms are still this celestial's
         bufferSource.endBatch(renderType);
+    }
+
+    /// How far the texture's slid along each side by {@code time}, in units of the ring's width, as the ring
+    /// {@linkplain #rotationSpeed rotates}: only as far as within one repeat of the texture, which it's the same after,
+    /// so it's precise however long it's been
+    ///
+    /// @param repeat how far along a side the texture repeats after, in units of the ring's width
+    float slide(Time time, double repeat) {
+        if (rotationSpeed == 0) return 0;
+        // Each side's twice the distance to its middle long, at the middle of the ring
+        double lap = 8 * (innerSize + outerSize) / 2 / (outerSize - innerSize);
+        return (float) ((rotationSpeed * time.simple() / DAY * lap) % repeat);
     }
 
     /// The volumes shaded by the celestial the ring is around, and by any others that could reach the ring
@@ -255,7 +277,9 @@ public record TexturedRingComponent(
             instance.group(
                     MoreCodecs.doubleRange(Schema.Range.above(0), 1.5).fieldOf("innerSize").forGetter(TexturedRingComponent::innerSize),
                     MoreCodecs.doubleRange(Schema.Range.above(0), 2.5).fieldOf("outerSize").forGetter(TexturedRingComponent::outerSize),
-                    MoreCodecs.strictOptionalField(Axis.CODEC, "axis", Axis.Y).forGetter(TexturedRingComponent::axis)
+                    MoreCodecs.strictOptionalField(Axis.CODEC, "axis", Axis.Y).forGetter(TexturedRingComponent::axis),
+                    MoreCodecs.strictOptionalField(MoreCodecs.doubleRange(Schema.Range.ALL), "rotationSpeed", 0.0)
+                            .forGetter(TexturedRingComponent::rotationSpeed)
             ).apply(instance, TexturedRingComponent::new)
     );
 }

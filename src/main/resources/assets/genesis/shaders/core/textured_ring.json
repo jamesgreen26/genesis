@@ -22,6 +22,7 @@
     { "name": "HalfSize", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "OuterEdge", "type": "float", "count": 1, "values": [ 1.0 ] },
     { "name": "RingWidth", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "Slide", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "ScreenSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
     { "name": "ShadowVolumeCount", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "ShadowPlane[0]", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 1.0 ] },
