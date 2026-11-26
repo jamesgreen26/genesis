@@ -11,17 +11,29 @@ const float AMBIENT_LIGHT = 0.1;
 in vec2 texCoord;
 // In the celestial's local space, as are the camera and the shadow planes
 in vec3 localPos;
+in float drawnScale;
 
 uniform sampler2D Sampler0;
+// The texture with each of its rows averaged to one pixel, for drawing the ring where its detail along the ring would
+// be smaller than a pixel, and only flicker
+uniform sampler2D Sampler1;
+uniform mat4 ProjMat;
+uniform vec2 ScreenSize;
 uniform vec3 CameraPosition;
 // Half the size of the cube the ring is around
 uniform float HalfSize;
 // How far the ring's outer edge is from the middle of the celestial, in units of the ring's width
 uniform float OuterEdge;
+// How wide the ring is, from its inner edge to its outer, in the celestial's local space
+uniform float RingWidth;
 
 // How far either side of the diagonal where two sides of the ring meet the texture's blended between them, in its
 // pixels
 const float CORNER_BLEND = 3.0;
+// How many pixels across a pixel of the texture is drawn at, at most, where only its low-detail version's drawn, and at
+// least, where only the full texture is. Between them, the two are blended.
+const float NO_DETAIL_PIXELS = 1.0;
+const float FULL_DETAIL_PIXELS = 3.0;
 
 out vec4 fragColor;
 
@@ -78,12 +90,22 @@ void main() {
         // as far along, and how far along this is, as far out
         color = sampleSide(size, -sign(along) * outwards, abs(along));
     }
-    if (color.a <= 0.0) discard;
+
+    // How many pixels across a pixel of the texture is drawn at here: as big as it is, after any scaling it's drawn
+    // with, then projected from as far from the camera as this is. gl_FragCoord.w is one over that distance, or one
+    // with no perspective.
+    float texelPixels = RingWidth / size.y * drawnScale * ProjMat[1][1] * ScreenSize.y * 0.5 * gl_FragCoord.w;
+    float detail = clamp((texelPixels - NO_DETAIL_PIXELS) / (FULL_DETAIL_PIXELS - NO_DETAIL_PIXELS), 0.0, 1.0);
+    // Blended premultiplied, so a transparent pixel's colour counts for nothing. The low-detail version has nothing
+    // along the ring, so lines up at the corners as it is.
+    vec4 far = texture(Sampler1, vec2(0.5, texCoord.y));
+    vec4 blended = mix(vec4(far.rgb * far.a, far.a), vec4(color.rgb * color.a, color.a), detail);
+    if (blended.a <= 0.0) discard;
 
     // A shadow takes away all of the star's light and leaves the rest, making the ring as dark in shadow as the night
     // side of the cube it's around
     float lighting = AMBIENT_LIGHT + (1.0 - AMBIENT_LIGHT) * (1.0 - shadowCoverage(localPos));
 
     // Premultiplied, so the dithering isn't faded out along with the ring
-    fragColor = vec4(dither(color.rgb * lighting * color.a), color.a);
+    fragColor = vec4(dither(blended.rgb * lighting), blended.a);
 }

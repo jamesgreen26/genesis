@@ -13,9 +13,11 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import org.joml.Matrix4f;
 import org.joml.Quaterniond;
@@ -101,6 +103,14 @@ public record TexturedRingComponent(
                 DefaultVertexFormat.POSITION_TEX), shader -> ringShader = shader);
     }
 
+    @SubscribeEvent
+    public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
+        // Low-detail textures are made from the full ones, so must be made afresh when resource packs change them
+        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> RingLodTextures.invalidate());
+        // Likewise when an editor puts textures in place to preview them
+        CelestialVisualizer.onTexturesChanged(RingLodTextures::invalidate);
+    }
+
     /// The ring's texture for the celestial {@code id}
     private static ResourceLocation textureLocation(ResourceLocation id) {
         return GenesisMod.id("textures/celestials/" + id.getNamespace() + "/" + id.getPath() + "_ring.png");
@@ -151,12 +161,15 @@ public record TexturedRingComponent(
         shader.safeGetUniform("CameraPosition").set((float) cameraPosition.x, (float) cameraPosition.y, (float) cameraPosition.z);
         shader.safeGetUniform("HalfSize").set(halfSize);
         shader.safeGetUniform("OuterEdge").set(outer / (outer - inner));
+        shader.safeGetUniform("RingWidth").set(outer - inner);
         CelestialShadows.setUniforms(shader,
                 computeShadows(registry, toRender, position, rotation, starPosition.get(), time), new Matrix4f());
 
         MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
-        RenderType renderType = RENDER_TYPES.computeIfAbsent(
-                textureLocation(registry.getKey(toRender)), RenderTypes::ring);
+        ResourceLocation texture = textureLocation(registry.getKey(toRender));
+        // Made before it's bound, and made afresh if the texture's changed
+        RingLodTextures.of(texture);
+        RenderType renderType = RENDER_TYPES.computeIfAbsent(texture, RenderTypes::ring);
         VertexConsumer buffer = bufferSource.getBuffer(renderType);
 
         // The direction along each side, and outwards from it, in the ring's plane. Around the Y axis, that's
@@ -219,7 +232,8 @@ public record TexturedRingComponent(
             super(name, format, mode, bufferSize, affectsCrumbling, sortOnUpload, setupState, clearState);
         }
 
-        // Doesn't write depth: it's translucent, and shouldn't hide what's behind it. Seen from both sides.
+        // Doesn't write depth: it's translucent, and shouldn't hide what's behind it. Seen from both sides. The texture,
+        // then its low-detail version for drawing it from further away.
         static RenderType ring(ResourceLocation texture) {
             return create("genesis_textured_ring_" + texture.getPath().replace("/", "_"),
                     DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS, 256, false, false, CompositeState.builder()
@@ -228,7 +242,10 @@ public record TexturedRingComponent(
                             .setDepthTestState(LEQUAL_DEPTH_TEST)
                             .setWriteMaskState(COLOR_WRITE)
                             .setCullState(NO_CULL)
-                            .setTextureState(new TextureStateShard(texture, false, false))
+                            .setTextureState(MultiTextureStateShard.builder()
+                                    .add(texture, false, false)
+                                    .add(RingLodTextures.location(texture), false, false)
+                                    .build())
                             .createCompositeState(false));
         }
     }
