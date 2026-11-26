@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import shipwrights.genesis.space.client.CubeFace;
 import shipwrights.genesis.space.client.CubeFaceTest;
 import shipwrights.genesis.space.client.texture.PlanetTextureSettings.Group;
+import shipwrights.genesis.space.client.texture.PlanetTextureSettings.NoiseType;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -25,18 +26,24 @@ class PlanetTextureGeneratorTest {
     private static final int FACE = 64;
 
     /// Between them, every part of the generator: the defaults, grey with specks; the same without blocks; one like the
-    /// overworld, with patches and poles; and one in a single palette, without specks
+    /// overworld, with patches and poles; one in a single palette, without specks; and the defaults in every other
+    /// kind of noise
     private enum Kind {
         DEFAULT(PlanetTextureSettings.DEFAULT),
         SMOOTH(PlanetTextureSettings.DEFAULT.withBlockiness(0)),
-        EARTHLIKE(new PlanetTextureSettings(FACE, 0, 0.55, 0.5, 0.5, 0.5, 0.75, Map.of(
+        EARTHLIKE(new PlanetTextureSettings(FACE, 0, NoiseType.PERLIN, 0.55, 0.5, 0.5, 0.5, 0.75, Map.of(
                 Group.FIRST, List.of(0x001C45, 0x002356, 0x003461, 0x003C6F),
                 Group.SECOND, List.of(0x789056, 0x3E7A39, 0x386D33, 0x305F2C, 0x274D24),
                 Group.PATCHES, List.of(0xC8B88D, 0xD5C496, 0xBDAE86, 0xB1A37C, 0xA69974),
                 Group.POLES, List.of(0x99CDE4, 0xF3FFFF)))),
-        PLAIN(new PlanetTextureSettings(FACE, 0, 0, 0.8, 0.9, 0.2, 1, Map.of(
+        PLAIN(new PlanetTextureSettings(FACE, 0, NoiseType.RIDGED, 0, 0.8, 0.9, 0.2, 1, Map.of(
                 Group.FIRST, List.of(0x3B1A14),
-                Group.SECOND, List.of(0x3B1A14, 0x5A2A1D, 0x7A3B24, 0x96502E, 0xB0683A, 0xC98A55, 0xDFB07C))));
+                Group.SECOND, List.of(0x3B1A14, 0x5A2A1D, 0x7A3B24, 0x96502E, 0xB0683A, 0xC98A55, 0xDFB07C)))),
+        BILLOW(PlanetTextureSettings.DEFAULT.withNoise(NoiseType.BILLOW)),
+        WORLEY(PlanetTextureSettings.DEFAULT.withNoise(NoiseType.WORLEY)),
+        VORONOI(PlanetTextureSettings.DEFAULT.withNoise(NoiseType.VORONOI)),
+        WARPED(PlanetTextureSettings.DEFAULT.withNoise(NoiseType.WARPED)),
+        STRETCHED(PlanetTextureSettings.DEFAULT.withNoise(NoiseType.STRETCHED));
 
         final PlanetTextureSettings settings;
 
@@ -142,6 +149,28 @@ class PlanetTextureGeneratorTest {
                 + Math.abs((a & 0xFF) - (b & 0xFF));
     }
 
+    /// Each kind of noise makes a surface of its own from the same seed, rather than falling back on another's
+    @Test
+    void everyNoiseMakesADifferentSurface() {
+        PlanetTextureSettings settings = settings(Kind.DEFAULT, 13);
+        List<int[]> surfaces = new java.util.ArrayList<>();
+        for (NoiseType noise : NoiseType.values()) {
+            int[] pixels = PlanetTextureGenerator.generate(settings.withNoise(noise));
+            for (int[] other : surfaces) assertFalse(Arrays.equals(pixels, other), noise.toString());
+            surfaces.add(pixels);
+        }
+        assertFalse(settings.sameLayout(settings.withNoise(NoiseType.WORLEY)));
+    }
+
+    /// Saved before there was a choice of noise, settings come back as Perlin, which is all there was
+    @Test
+    void settingsWithoutNoiseArePerlin() {
+        var json = PlanetTextureSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings(Kind.DEFAULT, 2).withNoise(NoiseType.RIDGED))
+                .getOrThrow().getAsJsonObject();
+        assertEquals("ridged", json.remove("noise").getAsString());
+        assertEquals(NoiseType.PERLIN, PlanetTextureSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().noise());
+    }
+
     @Test
     void writesAPngOfItsSize() throws IOException {
         PlanetTextureSettings settings = settings(Kind.PLAIN, 5);
@@ -155,7 +184,7 @@ class PlanetTextureGeneratorTest {
 
     @Test
     void settingsSurviveBeingSaved() {
-        PlanetTextureSettings settings = settings(Kind.EARTHLIKE, -9).withBlend(0.4).withNoisiness(0.3).withBlockiness(0.7).withDitherSpread(0.9).withDitherCoverage(0.3);
+        PlanetTextureSettings settings = settings(Kind.EARTHLIKE, -9).withNoise(NoiseType.VORONOI).withBlend(0.4).withNoisiness(0.3).withBlockiness(0.7).withDitherSpread(0.9).withDitherCoverage(0.3);
         var json = PlanetTextureSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).result().orElseThrow();
         assertEquals(settings, PlanetTextureSettings.CODEC.parse(JsonOps.INSTANCE, json).result().orElseThrow());
     }
@@ -177,11 +206,13 @@ class PlanetTextureGeneratorTest {
     /// Without blocks, which smooth over fine detail, or dither, which adds its own, noisiness is all there is to it
     @Test
     void noisierIsBusier() {
-        PlanetTextureSettings settings = settings(Kind.SMOOTH, 8).withDitherSpread(0)
-                .withColors(Group.SPECKS, List.of());
-        double calm = changesBetweenNeighbours(PlanetTextureGenerator.generate(settings.withNoisiness(0)));
-        double noisy = changesBetweenNeighbours(PlanetTextureGenerator.generate(settings.withNoisiness(1)));
-        assertTrue(noisy > calm * 1.5, () -> calm + " calm, " + noisy + " noisy");
+        for (NoiseType noise : NoiseType.values()) {
+            PlanetTextureSettings settings = settings(Kind.SMOOTH, 8).withNoise(noise).withDitherSpread(0)
+                    .withColors(Group.SPECKS, List.of());
+            double calm = changesBetweenNeighbours(PlanetTextureGenerator.generate(settings.withNoisiness(0)));
+            double noisy = changesBetweenNeighbours(PlanetTextureGenerator.generate(settings.withNoisiness(1)));
+            assertTrue(noisy > calm * 1.5, () -> noise + ": " + calm + " calm, " + noisy + " noisy");
+        }
     }
 
     /// How often pixels side by side differ

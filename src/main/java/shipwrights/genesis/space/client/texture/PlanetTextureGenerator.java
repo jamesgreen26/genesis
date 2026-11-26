@@ -3,6 +3,7 @@ package shipwrights.genesis.space.client.texture;
 import org.jetbrains.annotations.Nullable;
 import shipwrights.genesis.space.client.CubeFace;
 import shipwrights.genesis.space.client.texture.PlanetTextureSettings.Group;
+import shipwrights.genesis.space.client.texture.PlanetTextureSettings.NoiseType;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -18,7 +19,8 @@ import java.util.SplittableRandom;
 /// few-coloured look of the game's own: shapes of overlapping rectangles, colours banded by height, checkered dither
 /// where bands meet.
 ///
-/// The surface is first worked out smoothly, from noise, as it looks with no blockiness. Blocks then approximate that:
+/// The surface is first worked out smoothly, from {@linkplain PlanetTextureSettings.NoiseType whichever noise} the
+/// settings ask for, as it looks with no blockiness. Blocks then approximate that:
 /// each takes the median of what it covers, so it follows whatever covers most of it and ignores details smaller than
 /// it is. Where blocks of different colours meet, each is dithered towards the other, a little way either side, as a
 /// transition between them.
@@ -43,6 +45,25 @@ public final class PlanetTextureGenerator {
     /// How far the noise is pushed about by other noise, so outlines wander rather than following the grid
     private static final double WARP = 0.5;
     private static final double WARP_FREQUENCY = 1.3;
+    /// How much more often than Perlin noise's each other kind's shapes come, at the first octave, so they're about as
+    /// big as one another
+    private static final double RIDGED_FREQUENCY = 1.5;
+    private static final double BILLOW_FREQUENCY = 1.5;
+    private static final double WORLEY_FREQUENCY = 2.5;
+    private static final double VORONOI_FREQUENCY = 3;
+    /// How much of the usual warp cellular noise has, so its cells keep their shapes
+    private static final double CELL_WARP = 0.3;
+    /// How much less than the usual persistence Voronoi's finer octaves count for: each is a mosaic of cells of its
+    /// own, so even a little of them breaks up the cells of the first
+    private static final double CELL_PERSISTENCE = 0.5;
+    /// How far domain-warped noise is pushed about by the noise warping it, across a cube 2 wide
+    private static final double DOMAIN_WARP = 1.2;
+    /// How stretched noise is scaled across the poles' axis and along it
+    private static final double STRETCH_ACROSS = 0.35;
+    private static final double STRETCH_ALONG = 3;
+    /// Mixed into the seed for the cells of cellular noise, so they're drawn from a random of their own, and adding
+    /// them changed nothing drawn from the main one
+    private static final long CELLS_SALT = 0x5DEECE66DL;
     /// The face size sizes are given for
     private static final double REFERENCE_FACE = 128;
     /// How far apart blocks are, on average, as a fraction of their size, so each overlaps its neighbours
@@ -146,17 +167,14 @@ public final class PlanetTextureGenerator {
         // The height as it is with no blockiness
         double[] smooth = new double[count];
         double persistence = MIN_PERSISTENCE + (MAX_PERSISTENCE - MIN_PERSISTENCE) * settings.noisiness();
+        Height surface = height(settings, noise, persistence);
+        // Less for cells, which it'd otherwise smear out of shape
+        double warp = WARP * (cellular(settings.noise()) ? CELL_WARP : 1);
         for (int i = 0; i < count; i++) {
-            double wx = noise[3].at(x[i] * WARP_FREQUENCY + 10, y[i] * WARP_FREQUENCY + 10, z[i] * WARP_FREQUENCY + 10) * WARP;
-            double wy = noise[4].at(x[i] * WARP_FREQUENCY + 20, y[i] * WARP_FREQUENCY + 20, z[i] * WARP_FREQUENCY + 20) * WARP;
-            double wz = noise[5].at(x[i] * WARP_FREQUENCY + 30, y[i] * WARP_FREQUENCY + 30, z[i] * WARP_FREQUENCY + 30) * WARP;
-            double total = 0;
-            for (int octave = 0; octave < OCTAVES.length; octave++) {
-                double frequency = OCTAVES[octave], offset = octave * 7.1;
-                total += Math.pow(persistence, octave) * noise[octave % 3].at((x[i] + wx) * frequency + offset,
-                        (y[i] + wy) * frequency + offset, (z[i] + wz) * frequency + offset);
-            }
-            smooth[i] = total;
+            double wx = noise[3].at(x[i] * WARP_FREQUENCY + 10, y[i] * WARP_FREQUENCY + 10, z[i] * WARP_FREQUENCY + 10) * warp;
+            double wy = noise[4].at(x[i] * WARP_FREQUENCY + 20, y[i] * WARP_FREQUENCY + 20, z[i] * WARP_FREQUENCY + 20) * warp;
+            double wz = noise[5].at(x[i] * WARP_FREQUENCY + 30, y[i] * WARP_FREQUENCY + 30, z[i] * WARP_FREQUENCY + 30) * warp;
+            smooth[i] = surface.at(x[i] + wx, y[i] + wy, z[i] + wz);
         }
 
         // And in blocks that approximate it. The same blocks for everything, so patches and poles follow their edges.
@@ -214,6 +232,83 @@ public final class PlanetTextureGenerator {
             }
         }
         return new Layout(settings, codes);
+    }
+
+    /// The height of a surface at a point on the cube, already pushed about by the warp every kind has, from any
+    /// noise: only its order matters, as heights are ranked before they're drawn
+    @FunctionalInterface
+    private interface Height {
+        double at(double x, double y, double z);
+    }
+
+    /// One octave of some noise, at a point already scaled to its frequency
+    @FunctionalInterface
+    private interface Octave {
+        double at(int octave, double x, double y, double z);
+    }
+
+    /// How high the surface is everywhere, by the noise {@code settings} ask for
+    ///
+    /// @param noise       the gradient noise every kind's drawn from, of which the first three are for the height
+    /// @param persistence how much each octave counts compared with the one before
+    private static Height height(PlanetTextureSettings settings, Noise[] noise, double persistence) {
+        Octave perlin = (octave, x, y, z) -> noise[octave % 3].at(x, y, z);
+        return switch (settings.noise()) {
+            case PERLIN -> (x, y, z) -> octaves(perlin, persistence, 1, x, y, z);
+            case BILLOW -> (x, y, z) -> octaves((octave, px, py, pz) -> Math.abs(perlin.at(octave, px, py, pz)),
+                    persistence, BILLOW_FREQUENCY, x, y, z);
+            case RIDGED -> (x, y, z) -> ridged(perlin, persistence, x, y, z);
+            case WORLEY -> {
+                Cells cells = new Cells(new SplittableRandom(settings.seed() ^ CELLS_SALT));
+                yield (x, y, z) -> octaves((octave, px, py, pz) -> cells.distance(px, py, pz),
+                        persistence, WORLEY_FREQUENCY, x, y, z);
+            }
+            case VORONOI -> {
+                Cells cells = new Cells(new SplittableRandom(settings.seed() ^ CELLS_SALT));
+                yield (x, y, z) -> octaves((octave, px, py, pz) -> cells.value(px, py, pz),
+                        persistence * CELL_PERSISTENCE, VORONOI_FREQUENCY, x, y, z);
+            }
+            case WARPED -> (x, y, z) -> {
+                // Pushed about by noise of the same kind as the surface's own, so the warp's as detailed as it is
+                double qx = octaves(perlin, persistence, 1, x + 40, y + 40, z + 40);
+                double qy = octaves(perlin, persistence, 1, x + 50, y + 50, z + 50);
+                double qz = octaves(perlin, persistence, 1, x + 60, y + 60, z + 60);
+                return octaves(perlin, persistence, 1, x + DOMAIN_WARP * qx, y + DOMAIN_WARP * qy, z + DOMAIN_WARP * qz);
+            };
+            case STRETCHED -> (x, y, z) -> octaves(perlin, persistence, 1,
+                    x * STRETCH_ACROSS, y * STRETCH_ALONG, z * STRETCH_ACROSS);
+        };
+    }
+
+    private static boolean cellular(NoiseType noise) {
+        return noise == NoiseType.WORLEY || noise == NoiseType.VORONOI;
+    }
+
+    /// {@code octave} summed over {@link #OCTAVES}, each counting {@code persistence} as much as the one before
+    ///
+    /// @param frequency how much more often than {@link #OCTAVES} has it the octaves come
+    private static double octaves(Octave octave, double persistence, double frequency,
+                                  double x, double y, double z) {
+        double total = 0;
+        for (int n = 0; n < OCTAVES.length; n++) {
+            double scale = OCTAVES[n] * frequency, offset = n * 7.1;
+            total += Math.pow(persistence, n) * octave.at(n, x * scale + offset, y * scale + offset, z * scale + offset);
+        }
+        return total;
+    }
+
+    /// Musgrave's ridged multifractal: each octave's sharp where the noise crosses zero, and counts for more where
+    /// the octaves before it are on a ridge, so ridges branch into finer ones rather than the whole surface roughening
+    private static double ridged(Octave perlin, double persistence, double x, double y, double z) {
+        double total = 0, weight = 1;
+        for (int n = 0; n < OCTAVES.length; n++) {
+            double scale = OCTAVES[n] * RIDGED_FREQUENCY, offset = n * 7.1;
+            double ridge = 1 - Math.abs(perlin.at(n, x * scale + offset, y * scale + offset, z * scale + offset));
+            ridge *= ridge * weight;
+            weight = Math.clamp(ridge * 2, 0, 1);
+            total += Math.pow(persistence, n) * ridge;
+        }
+        return total;
     }
 
     private static short poleCode(double cap, int poles) {
@@ -711,6 +806,67 @@ public final class PlanetTextureGenerator {
 
         private static double fade(double t) {
             return t * t * t * (t * (t * 6 - 15) + 10);
+        }
+    }
+
+    /// Worley's cellular noise in three dimensions: a point scattered at random in each unit cell, and of each point
+    /// in space, which of them it's nearest and how near
+    static final class Cells {
+        private final int[] permutation = new int[512];
+        /// Where each cell's point is within it, from 0 to 1 along each axis, and the value of its cell, from -1 to 1,
+        /// by its hash
+        private final double[] pointX = new double[256], pointY = new double[256], pointZ = new double[256];
+        private final double[] values = new double[256];
+
+        Cells(SplittableRandom random) {
+            int[] shuffled = new int[256];
+            for (int i = 0; i < 256; i++) shuffled[i] = i;
+            for (int i = 255; i > 0; i--) {
+                int j = random.nextInt(i + 1);
+                int swap = shuffled[i];
+                shuffled[i] = shuffled[j];
+                shuffled[j] = swap;
+            }
+            for (int i = 0; i < 512; i++) permutation[i] = shuffled[i & 255];
+            for (int i = 0; i < 256; i++) {
+                pointX[i] = random.nextDouble();
+                pointY[i] = random.nextDouble();
+                pointZ[i] = random.nextDouble();
+                values[i] = random.nextDouble() * 2 - 1;
+            }
+        }
+
+        /// How far it is to the nearest point
+        double distance(double x, double y, double z) {
+            return Math.sqrt(nearest(x, y, z, true));
+        }
+
+        /// The value of the cell whose point is nearest
+        double value(double x, double y, double z) {
+            return values[(int) nearest(x, y, z, false)];
+        }
+
+        /// The square of the distance to the nearest point, or its cell's hash
+        private double nearest(double x, double y, double z, boolean distance) {
+            int xi = (int) Math.floor(x), yi = (int) Math.floor(y), zi = (int) Math.floor(z);
+            double nearest = Double.POSITIVE_INFINITY;
+            int nearestHash = 0;
+            // A point's within its cell, so the nearest is in this cell or one next to it
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        int cx = xi + dx, cy = yi + dy, cz = zi + dz;
+                        int hash = permutation[permutation[permutation[cx & 255] + (cy & 255)] + (cz & 255)];
+                        double ox = cx + pointX[hash] - x, oy = cy + pointY[hash] - y, oz = cz + pointZ[hash] - z;
+                        double squared = ox * ox + oy * oy + oz * oz;
+                        if (squared < nearest) {
+                            nearest = squared;
+                            nearestHash = hash;
+                        }
+                    }
+                }
+            }
+            return distance ? nearest : nearestHash;
         }
     }
 

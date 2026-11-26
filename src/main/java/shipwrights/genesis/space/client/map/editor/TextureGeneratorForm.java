@@ -11,6 +11,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -18,6 +19,7 @@ import org.slf4j.Logger;
 import shipwrights.genesis.space.client.texture.PlanetTextureGenerator;
 import shipwrights.genesis.space.client.texture.PlanetTextureSettings;
 import shipwrights.genesis.space.client.texture.PlanetTextureSettings.Group;
+import shipwrights.genesis.space.client.texture.PlanetTextureSettings.NoiseType;
 import shipwrights.genesis.util.MoreCodecs;
 
 import java.util.ArrayList;
@@ -32,8 +34,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleConsumer;
 
 /// The rows under a texture that can be {@linkplain PlanetTextureGenerator generated}, for making it from noise and a
-/// palette rather than a PNG: its size and seed, how its two main palettes are blended, how noisy, blocky and
-/// dithered it is, and its colours.
+/// palette rather than a PNG: its size and seed, the kind of noise it's from, how its two main palettes are blended,
+/// how noisy, blocky and dithered it is, and its colours.
 ///
 /// Opening the rows makes the texture straight away, and from then on, while they're open, every change makes it
 /// afresh, so the planet on the map changes as the settings do.
@@ -210,6 +212,22 @@ final class TextureGeneratorForm {
                 .build();
         rows.add(new FormList.Row(font, Component.translatable("genesis.editor.generator.seed"), 1, null, List.of(seedBox, reroll))
                 .keyed(key + "seed"));
+
+        String noiseKey = "genesis.editor.generator.noise." + settings.noise().getSerializedName();
+        Button noiseButton = Button.builder(Component.translatable(noiseKey),
+                        button -> {
+                            // Shift goes back through them, as there are enough that going round is a way
+                            NoiseType[] types = NoiseType.values();
+                            int step = Screen.hasShiftDown() ? types.length - 1 : 1;
+                            NoiseType next = types[(settings(location).noise().ordinal() + step) % types.length];
+                            change(location, settings(location).withNoise(next), true, rebuild);
+                        })
+                .size(90, 16)
+                .tooltip(Tooltip.create(Component.translatable("genesis.editor.generator.noise.tooltip",
+                        Component.translatable(noiseKey + ".tooltip"))))
+                .build();
+        rows.add(new FormList.Row(font, Component.translatable("genesis.editor.generator.noise"), 1, null, List.of(noiseButton))
+                .keyed(key + "noise"));
 
         Slider blend = new Slider(90, settings.blend(), "genesis.editor.generator.blend.value",
                 value -> change(location, settings(location).withBlend(value), false, rebuild));
