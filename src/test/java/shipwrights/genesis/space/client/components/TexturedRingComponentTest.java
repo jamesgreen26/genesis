@@ -54,10 +54,10 @@ class TexturedRingComponentTest {
 
     @Test
     void codec_leavesOutTheRotationSpeedWhenItIsZero() {
-        JsonElement still = TexturedRingComponent.CODEC.codec()
-                .encodeStart(JsonOps.INSTANCE, new TexturedRingComponent(1.5, 2.5, Axis.Y, 0)).getOrThrow();
-        JsonElement turning = TexturedRingComponent.CODEC.codec()
-                .encodeStart(JsonOps.INSTANCE, new TexturedRingComponent(1.5, 2.5, Axis.Y, 2)).getOrThrow();
+        JsonElement still = TexturedRingComponent.CODEC
+                .encodeStart(JsonOps.INSTANCE, new TexturedRingComponent(1.5, 2.5, Axis.Y, 0)).result().orElseThrow();
+        JsonElement turning = TexturedRingComponent.CODEC
+                .encodeStart(JsonOps.INSTANCE, new TexturedRingComponent(1.5, 2.5, Axis.Y, 2)).result().orElseThrow();
 
         assertFalse(still.getAsJsonObject().has("rotationSpeed"));
         assertEquals(2, turning.getAsJsonObject().get("rotationSpeed").getAsDouble());

@@ -35,10 +35,13 @@ public sealed interface TextureGeneratorSettings permits PlanetTextureSettings, 
 
         @Override
         public <T> DataResult<T> encode(TextureGeneratorSettings input, DynamicOps<T> ops, T prefix) {
-            DataResult<T> encoded = switch (input) {
-                case PlanetTextureSettings planet -> PlanetTextureSettings.CODEC.encode(planet, ops, prefix);
-                case RingTextureSettings ring -> RingTextureSettings.CODEC.encode(ring, ops, prefix);
-            };
+            DataResult<T> encoded;
+            if (input instanceof PlanetTextureSettings planet) {
+                encoded = PlanetTextureSettings.CODEC.encode(planet, ops, prefix);
+            } else {
+                RingTextureSettings ring = (RingTextureSettings) input;
+                encoded = RingTextureSettings.CODEC.encode(ring, ops, prefix);
+            }
             return encoded.flatMap(map -> ops.mergeToMap(map, ops.createString("type"),
                     ops.createString(input.kind().getSerializedName())));
         }

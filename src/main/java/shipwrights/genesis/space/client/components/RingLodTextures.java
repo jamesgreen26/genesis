@@ -96,6 +96,6 @@ final class RingLodTextures {
     }
 
     private static int channel(double value) {
-        return Math.clamp(Math.round(value), 0, 255);
+        return (int) Math.max(0, Math.min(255, Math.round(value)));
     }
 }

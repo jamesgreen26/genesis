@@ -104,7 +104,7 @@ class RingTextureGeneratorTest {
     @Test
     void edgeBiasLeansTheEdgesTowardsTheFirstColour() {
         RingTextureSettings settings = settings(11).withBlockiness(0).withDitherSpread(0);
-        int first = settings.colors(Group.FIRST).getFirst();
+        int first = settings.colors(Group.FIRST).get(0);
         double previous = Double.POSITIVE_INFINITY;
         double firstAtEdges = 0;
         for (double bias : new double[]{0, 0.5, 1}) {
@@ -169,9 +169,9 @@ class RingTextureGeneratorTest {
     void settingsSurviveBeingSaved() {
         RingTextureSettings settings = settings(-9).withNoise(NoiseType.WORLEY).withStreaking(0.3).withEdgeBias(0.7).withBlend(0.6)
                 .withColors(Group.SECOND, List.of(0x7FABCDEF, 0xFF000001));
-        var json = TextureGeneratorSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).getOrThrow();
+        var json = TextureGeneratorSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings).result().orElseThrow();
         assertEquals("ring", json.getAsJsonObject().get("type").getAsString());
-        assertEquals(settings, TextureGeneratorSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+        assertEquals(settings, TextureGeneratorSettings.CODEC.parse(JsonOps.INSTANCE, json).result().orElseThrow());
     }
 
     /// A ring has only its two main palettes, so takes no colours for patches, poles or specks, and draws none

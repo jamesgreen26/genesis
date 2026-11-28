@@ -282,8 +282,9 @@ final class TextureGeneratorForm {
 
     /// A button going through the sizes {@code settings}' kind of texture comes in
     private FormList.Row sizeRow(Font font, ResourceLocation location, TextureGeneratorSettings settings, Runnable rebuild) {
-        Button button = switch (settings) {
-            case PlanetTextureSettings planet -> Button.builder(
+        Button button;
+        if (settings instanceof PlanetTextureSettings planet) {
+            button = Button.builder(
                             Component.translatable("genesis.editor.generator.size.value", planet.faceSize()),
                             pressed -> {
                                 PlanetTextureSettings current = (PlanetTextureSettings) settings(location);
@@ -294,7 +295,9 @@ final class TextureGeneratorForm {
                             planet.faceSize(), planet.width(), planet.height())))
                     .size(90, 16)
                     .build();
-            case RingTextureSettings ring -> Button.builder(
+        } else {
+            RingTextureSettings ring = (RingTextureSettings) settings;
+            button = Button.builder(
                             Component.translatable("genesis.editor.generator.size.value", ring.size()),
                             pressed -> {
                                 RingTextureSettings current = (RingTextureSettings) settings(location);
@@ -303,7 +306,7 @@ final class TextureGeneratorForm {
                     .tooltip(Tooltip.create(Component.translatable("genesis.editor.generator.ring_size.tooltip", ring.size())))
                     .size(90, 16)
                     .build();
-        };
+        }
         Component label = Component.translatable(settings instanceof RingTextureSettings
                 ? "genesis.editor.generator.ring_size" : "genesis.editor.generator.size");
         return new FormList.Row(font, label, 1, null, List.of(button));

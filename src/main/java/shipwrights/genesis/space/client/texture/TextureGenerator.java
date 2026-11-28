@@ -149,10 +149,13 @@ public final class TextureGenerator {
         int width = settings.width();
         int count = width * settings.height();
         // Where each pixel is, and how many pixels make 2 across it, as the cube's faces and the ring's slice are
-        Surface where = switch (settings) {
-            case PlanetTextureSettings planet -> Cube.of(planet.faceSize());
-            case RingTextureSettings ring -> Strip.of(ring.size(), ring.streaking());
-        };
+        Surface where;
+        if (settings instanceof PlanetTextureSettings planet) {
+            where = Cube.of(planet.faceSize());
+        } else {
+            RingTextureSettings ring = (RingTextureSettings) settings;
+            where = Strip.of(ring.size(), ring.streaking());
+        }
         double scale = where.span() / REFERENCE_FACE;
         // Twice as big at full blockiness as halfway, and gone at none
         double blockScale = scale * 2 * settings.blockiness();
@@ -304,7 +307,7 @@ public final class TextureGenerator {
             double scale = OCTAVES[n] * RIDGED_FREQUENCY, offset = n * 7.1;
             double ridge = 1 - Math.abs(perlin.at(n, x * scale + offset, y * scale + offset, z * scale + offset));
             ridge *= ridge * weight;
-            weight = Math.clamp(ridge * 2, 0, 1);
+            weight = Math.max(0, Math.min(1, ridge * 2));
             total += Math.pow(persistence, n) * ridge;
         }
         return total;

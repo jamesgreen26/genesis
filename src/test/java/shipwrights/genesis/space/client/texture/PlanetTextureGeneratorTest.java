@@ -166,9 +166,9 @@ class PlanetTextureGeneratorTest {
     @Test
     void settingsWithoutNoiseArePerlin() {
         var json = PlanetTextureSettings.CODEC.encodeStart(JsonOps.INSTANCE, settings(Kind.DEFAULT, 2).withNoise(NoiseType.RIDGED))
-                .getOrThrow().getAsJsonObject();
+                .result().orElseThrow().getAsJsonObject();
         assertEquals("ridged", json.remove("noise").getAsString());
-        assertEquals(NoiseType.PERLIN, PlanetTextureSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().noise());
+        assertEquals(NoiseType.PERLIN, PlanetTextureSettings.CODEC.parse(JsonOps.INSTANCE, json).result().orElseThrow().noise());
     }
 
     @Test
