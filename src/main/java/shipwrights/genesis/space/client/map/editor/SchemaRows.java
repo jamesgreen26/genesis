@@ -184,6 +184,12 @@ final class SchemaRows {
                      boolean required, @Nullable JsonElement defaultValue, List<AbstractWidget> trailing) {
         JsonElement value = slot.get();
         Checkbox include = null;
+        // An on/off with a default is always one or the other, so it isn't shown as optional
+        if (!required && schema instanceof Schema.BoolSchema && defaultValue instanceof JsonPrimitive primitive
+                && primitive.isBoolean()) {
+            rows.add(row(label, depth, null, boolButton(slot, primitive.getAsBoolean()), trailing, slot));
+            return;
+        }
         if (!required) {
             Optional<FieldArgument> argument = schema instanceof Schema.BoolSchema ? Optional.empty() : FieldArgument.of(schema, ids);
             if (argument.isPresent()) {
@@ -414,11 +420,20 @@ final class SchemaRows {
     }
 
     private CycleButton<Boolean> boolButton(Slot slot) {
+        return boolButton(slot, null);
+    }
+
+    /// @param defaultValue what it comes to when left out, if it may be. It's shown as that while it's left out, and
+    ///                     left out when set to it, as the codec writes it.
+    private CycleButton<Boolean> boolButton(Slot slot, @Nullable Boolean defaultValue) {
         JsonElement value = slot.get();
-        boolean initial = value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean() && value.getAsBoolean();
+        boolean initial = value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()
+                ? value.getAsBoolean()
+                : defaultValue != null && defaultValue;
         return CycleButton.onOffBuilder(initial).displayOnlyValue()
                 .create(0, 0, 44, 16, Component.translatable("genesis.editor.kind.boolean"), (button, chosen) -> {
-                    slot.set(new JsonPrimitive(chosen));
+                    if (chosen.equals(defaultValue)) slot.remove();
+                    else slot.set(new JsonPrimitive(chosen));
                     changed();
                 });
     }

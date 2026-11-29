@@ -14,6 +14,7 @@ import shipwrights.genesis.MinecraftBootstrap;
 import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.OrbitingTransformProvider;
 import shipwrights.genesis.space.StaticTransformProvider;
+import shipwrights.genesis.space.client.CelestialVisualizer;
 import shipwrights.genesis.util.CodecRegistry;
 import shipwrights.genesis.util.MoreCodecs;
 
@@ -124,6 +125,12 @@ class SchemaProbeTest {
                 MoreCodecs.strictOptionalField(MoreCodecs.RGB, "glow", 0xFF8000).forGetter(Tinted::glow)
         ).apply(i, Tinted::new));
         assertEquals(new com.google.gson.JsonPrimitive("#FF8000"), field(SchemaProbe.infer(codec), "glow").defaultValue());
+
+        // Which editors show optional on/offs as plain ones by
+        Schema.Field drawShadows = field(SchemaProbe.infer(CelestialVisualizer.CODEC), "drawShadows");
+        assertInstanceOf(Schema.BoolSchema.class, drawShadows.schema());
+        assertFalse(drawShadows.required());
+        assertEquals(new com.google.gson.JsonPrimitive(true), drawShadows.defaultValue());
     }
 
     @Test
