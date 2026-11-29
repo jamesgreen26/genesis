@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.serialization.Codec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -27,6 +26,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
+import org.joml.primitives.AABBd;
+import org.joml.primitives.AABBdc;
 import org.lwjgl.opengl.GL11;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.space.Celestial;
@@ -42,8 +43,6 @@ import shipwrights.genesis.space.client.TextureSlot;
 import shipwrights.genesis.space.client.texture.TextureGeneratorSettings;
 import shipwrights.genesis.space.client.shading.CelestialShadows;
 import shipwrights.genesis.space.client.shading.ShadowVolume;
-import shipwrights.genesis.space.math.OBB;
-import shipwrights.genesis.util.MoreCodecs;
 
 import java.io.IOException;
 import java.util.List;
@@ -51,13 +50,12 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 
-/// A textured cube lit by the nearest light-casting celestial, optionally with shadows cast by other celestials.
+/// A textured cube lit by the nearest light-casting celestial, with shadows cast by other celestials if the
+/// {@linkplain CelestialVisualizer#drawShadows visualizer draws them}.
 ///
 /// The texture is {@code genesis:celestials/<namespace>/<path>}, named after the celestial's id.
 @Mod.EventBusSubscriber(modid = GenesisMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
-public record ShadedCubeComponent(
-        boolean drawShadows
-) implements CelestialVisualizer.Component {
+public record ShadedCubeComponent() implements CelestialVisualizer.Component {
     public static final ResourceLocation TYPE = GenesisMod.id("shaded_cube");
 
     private static ShaderInstance texturedShader;
@@ -100,6 +98,12 @@ public record ShadedCubeComponent(
     }
 
     @Override
+    public Optional<AABBdc> bounds(Celestial celestial) {
+        double halfSize = celestial.size() / 2;
+        return Optional.of(new AABBd(-halfSize, -halfSize, -halfSize, halfSize, halfSize, halfSize));
+    }
+
+    @Override
     public ResourceLocation getType() {
         return TYPE;
     }
@@ -124,15 +128,13 @@ public record ShadedCubeComponent(
 
         Registry<Celestial> registry = context.celestials();
         Vector3dc position = toRender.transformProvider().getPosition(registry, time);
-        Quaterniondc rotation = toRender.transformProvider().getRotation(registry, time);
 
         // Nothing to light the cube with
         Optional<Vector3dc> starPosition = Daylight.nearestLightSource(registry, toRender, position, time);
         if (starPosition.isEmpty()) return;
 
-        List<ShadowVolume> shadows = drawShadows
-                ? computeShadows(registry, toRender, position, rotation, starPosition.get(), time)
-                : List.of();
+        // The cube's own shadow is its night side, which its lighting already darkens
+        List<ShadowVolume> shadows = context.shadows().others();
 
         Vector3d lightDir = new Vector3d(position).sub(starPosition.get())
                 .rotate(vantagePoint.getRotation().conjugate(new Quaterniond()));
@@ -142,13 +144,6 @@ public record ShadedCubeComponent(
         CelestialPlacement placement = CelestialPlacement.of(context);
         ResourceLocation id = registry.getKey(toRender);
         renderCubeAt(id, shadows, context.poseStack(), placement.position(), placement.halfExtent(), placement.rotation());
-    }
-
-    /// The volumes that other celestials shade, where they could reach the cube
-    private static List<ShadowVolume> computeShadows(Registry<Celestial> registry, Celestial toRender, Vector3dc position,
-                                                     Quaterniondc rotation, Vector3dc starPosition, Time time) {
-        OBB selfOBB = OBB.createCube(toRender.size(), rotation, position);
-        return ShadowVolume.compute(selfOBB, CelestialShadows.casters(registry, toRender, time), starPosition);
     }
 
     private static void renderCubeAt(ResourceLocation planetID, List<ShadowVolume> shadows, PoseStack poseStack,
@@ -255,9 +250,5 @@ public record ShadedCubeComponent(
         }
     }
 
-    public static final Codec<ShadedCubeComponent> CODEC = RecordCodecBuilder.create(instance ->
-            instance.group(
-                    MoreCodecs.bool(true).fieldOf("drawShadows").forGetter(ShadedCubeComponent::drawShadows)
-            ).apply(instance, ShadedCubeComponent::new)
-    );
+    public static final Codec<ShadedCubeComponent> CODEC = Codec.unit(new ShadedCubeComponent());
 }

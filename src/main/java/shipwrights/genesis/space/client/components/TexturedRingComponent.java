@@ -20,12 +20,12 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Quaterniond;
-import org.joml.Quaterniondc;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 import org.joml.primitives.AABBd;
+import org.joml.primitives.AABBdc;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.Daylight;
@@ -36,14 +36,11 @@ import shipwrights.genesis.space.client.CelestialRenderContext;
 import shipwrights.genesis.space.client.CelestialVisualizer;
 import shipwrights.genesis.space.client.TextureSlot;
 import shipwrights.genesis.space.client.shading.CelestialShadows;
-import shipwrights.genesis.space.client.shading.ShadowVolume;
 import shipwrights.genesis.space.client.texture.TextureGeneratorSettings;
-import shipwrights.genesis.space.math.OBB;
 import shipwrights.genesis.util.MoreCodecs;
 import shipwrights.genesis.util.schema.Schema;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -132,6 +129,13 @@ public record TexturedRingComponent(
     }
 
     @Override
+    public Optional<AABBdc> bounds(Celestial celestial) {
+        // Flat along the axis it's around
+        Vector3d extent = new Vector3d(outerSize * celestial.size() / 2).setComponent(axis.ordinal(), 0);
+        return Optional.of(new AABBd(extent.negate(new Vector3d()), extent));
+    }
+
+    @Override
     public ResourceLocation getType() {
         return TYPE;
     }
@@ -145,7 +149,6 @@ public record TexturedRingComponent(
         Time time = context.time();
         Registry<Celestial> registry = context.celestials();
         Vector3dc position = toRender.transformProvider().getPosition(registry, time);
-        Quaterniondc rotation = toRender.transformProvider().getRotation(registry, time);
 
         // Nothing to light the ring with
         Optional<Vector3dc> starPosition = Daylight.nearestLightSource(registry, toRender, position, time);
@@ -175,8 +178,8 @@ public record TexturedRingComponent(
         shader.safeGetUniform("OuterEdge").set(outer / (outer - inner));
         shader.safeGetUniform("RingWidth").set(outer - inner);
         shader.safeGetUniform("Slide").set(slide(time, lod.repeat()));
-        CelestialShadows.setUniforms(shader,
-                computeShadows(registry, toRender, position, rotation, starPosition.get(), time), new Matrix4f());
+        // Including the celestial's own shadow, which falls on the ring behind it
+        CelestialShadows.setUniforms(shader, context.shadows().withOwn(), new Matrix4f());
 
         MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
         RenderType renderType = RENDER_TYPES.computeIfAbsent(texture, RenderTypes::ring);
@@ -203,23 +206,6 @@ public record TexturedRingComponent(
         // Each side's twice the distance to its middle long, at the middle of the ring
         double lap = 8 * (innerSize + outerSize) / 2 / (outerSize - innerSize);
         return (float) ((rotationSpeed * time.simple() / DAY * lap) % repeat);
-    }
-
-    /// The volumes shaded by the celestial the ring is around, and by any others that could reach the ring
-    private List<ShadowVolume> computeShadows(Registry<Celestial> registry, Celestial toRender, Vector3dc position,
-                                              Quaterniondc rotation, Vector3dc starPosition, Time time) {
-        // Flat along the axis it's around
-        Vector3d extent = new Vector3d(outerSize * toRender.size() / 2).setComponent(axis.ordinal(), 0);
-        OBB ring = new OBB(new AABBd(extent.negate(new Vector3d()), extent), rotation, position);
-
-        List<ShadowVolume> volumes = new ArrayList<>();
-        if (toRender.castsShadows()) {
-            // Never found among the others' shadows, which only looks for what's nearer the light than the ring is
-            ShadowVolume own = ShadowVolume.cast(ring, OBB.createCube(toRender.size(), rotation, position), starPosition);
-            if (own != null) volumes.add(own);
-        }
-        volumes.addAll(ShadowVolume.compute(ring, CelestialShadows.casters(registry, toRender, time), starPosition));
-        return volumes;
     }
 
     /// One side of the ring: the strip between its inner and outer edges, cut off at the diagonals where it meets

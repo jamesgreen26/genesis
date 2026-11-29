@@ -18,27 +18,24 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Quaterniond;
-import org.joml.Quaterniondc;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
+import org.joml.primitives.AABBd;
+import org.joml.primitives.AABBdc;
 import shipwrights.genesis.util.MoreCodecs;
 import shipwrights.genesis.util.schema.Schema;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.Daylight;
 import shipwrights.genesis.space.client.BlendedShaderInstance;
-import shipwrights.genesis.space.Time;
 import shipwrights.genesis.space.client.CelestialPlacement;
 import shipwrights.genesis.space.client.CelestialRenderContext;
 import shipwrights.genesis.space.client.CelestialVisualizer;
 import shipwrights.genesis.space.client.shading.CelestialShadows;
-import shipwrights.genesis.space.client.shading.ShadowVolume;
-import shipwrights.genesis.space.math.OBB;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.Optional;
 
 /// A haze around a cube-shaped celestial, lit by the nearest light-casting celestial: {@code color0} on the day side,
@@ -94,6 +91,12 @@ public record AtmosphereComponent(
     }
 
     @Override
+    public Optional<AABBdc> bounds(Celestial celestial) {
+        double halfSize = celestial.size() / 2 * (1.0 + 0.3 * thickness);
+        return Optional.of(new AABBd(-halfSize, -halfSize, -halfSize, halfSize, halfSize, halfSize));
+    }
+
+    @Override
     public ResourceLocation getType() {
         return TYPE;
     }
@@ -129,10 +132,9 @@ public record AtmosphereComponent(
         shader.safeGetUniform("Density").set((float) density);
         shader.safeGetUniform("Color0").set(red(color0), green(color0), blue(color0));
         shader.safeGetUniform("Color1").set(red(color1), green(color1), blue(color1));
-        // The volumes are in the celestial's local space, which the shader works in
-        CelestialShadows.setUniforms(shader, computeShadows(registry, context.toRender(), position,
-                context.toRender().transformProvider().getRotation(registry, context.time()), lightSource.get(),
-                relativeSize, context.time()), new Matrix4f());
+        // The volumes are in the celestial's local space, which the shader works in. Not its own shadow: the night side
+        // is already darkened by where the light comes from.
+        CelestialShadows.setUniforms(shader, context.shadows().others(), new Matrix4f());
 
         // A single shell at the atmosphere's edge, mirrored so it faces inwards. A ray through the atmosphere leaves it
         // through exactly one of its inward-facing faces, whether the camera is outside the atmosphere or in it, so each
@@ -156,15 +158,6 @@ public record AtmosphereComponent(
 
         // Flush now, while the uniforms are still this celestial's
         bufferSource.endBatch(RenderTypes.ATMOSPHERE);
-    }
-
-    /// The volumes that other celestials shade, where they could reach the atmosphere
-    private static List<ShadowVolume> computeShadows(Registry<Celestial> registry, Celestial toRender, Vector3dc position,
-                                                     Quaterniondc rotation, Vector3dc lightSource, float relativeSize,
-                                                     Time time) {
-        // As big as the atmosphere, so that what shades only the air above the surface is found too
-        OBB atmosphere = OBB.createCube(toRender.size() * relativeSize, rotation, position);
-        return ShadowVolume.compute(atmosphere, CelestialShadows.casters(registry, toRender, time), lightSource);
     }
 
     /// One face of the shell, scaled from the cube's corners
