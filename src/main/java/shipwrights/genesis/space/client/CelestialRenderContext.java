@@ -8,6 +8,9 @@ import org.jetbrains.annotations.Nullable;
 import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.VantagePoint;
 import shipwrights.genesis.space.Time;
+import shipwrights.genesis.space.client.shading.CelestialShadowSet;
+
+import java.util.function.Supplier;
 
 /// Everything a {@link CelestialVisualizer.Component} needs to draw a celestial.
 ///
@@ -16,6 +19,7 @@ import shipwrights.genesis.space.Time;
 /// @param clientLevel    the level being viewed from, or null when not viewed from a level at all, as on the
 ///                       {@linkplain shipwrights.genesis.space.client.map.SolarSystemScreen solar system map}. Only
 ///                       consulted when the vantage point is {@link VantagePoint.OnCelestial}, which always has one.
+/// @param shadowSet      the shadows on the celestial; see {@link #shadows()}
 public record CelestialRenderContext(
         Celestial toRender,
         Registry<Celestial> celestials,
@@ -23,8 +27,27 @@ public record CelestialRenderContext(
         Time time,
         PoseStack poseStack,
         Vec3 cameraPosition,
-        @Nullable ClientLevel clientLevel
+        @Nullable ClientLevel clientLevel,
+        Supplier<CelestialShadowSet> shadowSet
 ) {
+    /// Without any shadows, as when the celestial's placement is all that's wanted
+    public CelestialRenderContext(Celestial toRender, Registry<Celestial> celestials, VantagePoint vantagePoint, Time time,
+                                  PoseStack poseStack, Vec3 cameraPosition, @Nullable ClientLevel clientLevel) {
+        this(toRender, celestials, vantagePoint, time, poseStack, cameraPosition, clientLevel, () -> CelestialShadowSet.NONE);
+    }
+
+    /// The same, with {@code shadowSet} for its shadows
+    public CelestialRenderContext withShadows(Supplier<CelestialShadowSet> shadowSet) {
+        return new CelestialRenderContext(toRender, celestials, vantagePoint, time, poseStack, cameraPosition, clientLevel,
+                shadowSet);
+    }
+
+    /// The shadows that fall on the celestial and everything its components draw around it, worked out the first time
+    /// any of them asks
+    public CelestialShadowSet shadows() {
+        return shadowSet.get();
+    }
+
     /// How much celestials in the sky show through the weather; see {@link CelestialPlacement#weatherVisibility}.
     /// Always 1 without a level, which has no weather.
     public float weatherVisibility() {

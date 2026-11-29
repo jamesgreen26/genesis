@@ -1,5 +1,6 @@
 package shipwrights.genesis.space.client;
 
+import com.google.common.base.Suppliers;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -10,8 +11,12 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import org.joml.primitives.AABBdc;
 import shipwrights.genesis.GenesisMod;
+import shipwrights.genesis.space.Celestial;
+import shipwrights.genesis.space.client.shading.CelestialShadowSet;
 import shipwrights.genesis.util.CodecRegistry;
+import shipwrights.genesis.util.MoreCodecs;
 import shipwrights.genesis.space.client.components.AtmosphereComponent;
 import shipwrights.genesis.space.client.components.ShadedCubeComponent;
 import shipwrights.genesis.space.client.components.StarComponent;
@@ -22,13 +27,16 @@ import shipwrights.genesis.util.ResourcePackRegistry;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
 /// How a celestial looks, loaded from {@code assets/<namespace>/genesis/celestial/<path>.json}. Shares its id with
 /// the {@link shipwrights.genesis.space.Celestial} it depicts.
+///
+/// @param drawShadows whether the shadows other celestials cast, and its own, are drawn on what its components draw
 @EventBusSubscriber(modid = GenesisMod.MOD_ID, value = Dist.CLIENT)
-public record CelestialVisualizer(List<Component> components) {
+public record CelestialVisualizer(List<Component> components, boolean drawShadows) {
     public interface Component {
         Map<ResourceLocation, MapCodec<? extends Component>> REGISTRY = new CodecRegistry<>();
 
@@ -42,6 +50,13 @@ public record CelestialVisualizer(List<Component> components) {
         ResourceLocation getType();
 
         void render(CelestialRenderContext context);
+
+        /// How far out from {@code celestial}'s centre this draws, in its local space and in the same units as its
+        /// {@linkplain Celestial#size() size}, for finding what shadows could fall on it. Empty if nothing it draws is
+        /// shadowed.
+        default Optional<AABBdc> bounds(Celestial celestial) {
+            return Optional.empty();
+        }
 
         /// Whether this is drawn over the sky rather than behind it, so the sky brightens it instead of hiding it
         default boolean shinesThroughSky() {
@@ -77,14 +92,22 @@ public record CelestialVisualizer(List<Component> components) {
     }
 
     public void render(CelestialRenderContext context, Predicate<Component> filter) {
+        // Shared by every component, and only worked out if one of them draws shadows. Around all the components,
+        // whether or not they're drawn now, so their shadows are the same whichever pass draws them.
+        CelestialRenderContext withShadows = drawShadows
+                ? context.withShadows(Suppliers.memoize(() -> CelestialShadowSet.compute(
+                        context.celestials(), context.toRender(), context.time(), components)))
+                : context;
         for (var component : components()) {
-            if (filter.test(component)) component.render(context);
+            if (filter.test(component)) component.render(withShadows);
         }
     }
 
     public static final Codec<CelestialVisualizer> CODEC = RecordCodecBuilder.create(instance ->
             instance.group(
-                    Component.DISPATCH_CODEC.listOf().fieldOf("components").forGetter(CelestialVisualizer::components)
+                    Component.DISPATCH_CODEC.listOf().fieldOf("components").forGetter(CelestialVisualizer::components),
+                    MoreCodecs.strictOptionalField(MoreCodecs.bool(true), "drawShadows", true)
+                            .forGetter(CelestialVisualizer::drawShadows)
             ).apply(instance, CelestialVisualizer::new)
     );
 

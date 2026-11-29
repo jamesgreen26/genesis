@@ -53,7 +53,7 @@ class CelestialProjectTest {
         JsonObject data = JsonParser.parseString("{\"size\": 100, \"mass\": 5}").getAsJsonObject();
         celestial.setJson(CelestialDocuments.DATA, data);
         celestial.setJson(CelestialDocuments.APPEARANCE,
-                JsonParser.parseString("{\"components\": [{\"type\": \"genesis:shaded_cube\", \"drawShadows\": false}]}"));
+                JsonParser.parseString("{\"components\": [{\"type\": \"genesis:shaded_cube\"}], \"drawShadows\": false}"));
         project.add(celestial);
         project.textures().put(TEXTURE, new byte[]{1, 2, 3});
         return project;
@@ -330,7 +330,7 @@ class CelestialProjectTest {
         CelestialProject project = projectAroundSun(workspace);
         ProjectCelestial planet = orbiting(ID, SUN.toString());
         planet.setJson(CelestialDocuments.APPEARANCE,
-                JsonParser.parseString("{\"components\": [{\"type\": \"genesis:shaded_cube\", \"drawShadows\": false}]}"));
+                JsonParser.parseString("{\"components\": [{\"type\": \"genesis:shaded_cube\"}], \"drawShadows\": false}"));
         project.add(planet);
         project.add(orbiting(ResourceLocation.fromNamespaceAndPath("custom", "moon"), ID.toString()));
         project.textures().put(TEXTURE, new byte[]{1, 2, 3});
