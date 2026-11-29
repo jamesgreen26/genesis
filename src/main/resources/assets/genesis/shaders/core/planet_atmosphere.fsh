@@ -1,6 +1,10 @@
 #version 150
 
 #moj_import <genesis:dither.glsl>
+#moj_import <genesis:shadow_volumes.glsl>
+
+// How much of the star's light a shadow blocks, as on the surface
+const float SHADOW_STRENGTH = 0.77;
 
 in vec3 v_camera_pos;
 in vec3 v_entry_position;
@@ -225,6 +229,12 @@ void main() {
     vec4 sunsetCol = vec4(Color1, 0.5);
 
     frag_color = mix(mix(sunsetCol,nightCol,nightFact),dayCol,dayFact);
+
+    // Air in another celestial's shadow isn't lit, so looks as it does at night. The light seen along the ray comes
+    // from all along its path through the atmosphere, so how shadowed it is is averaged along that path. The shadow
+    // planes are in the celestial's local space, which these positions are in too.
+    float shadow = shadowCoverageAlong(localEnterPos, localIntPos);
+    frag_color = mix(frag_color, nightCol, SHADOW_STRENGTH * shadow);
     frag_color.a *= alpha;
     frag_color.a *= Density;
 
