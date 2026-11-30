@@ -1,7 +1,6 @@
 package shipwrights.genesis.space.client;
 
-import g_mungus.zps.client.renderer.text.TextVisualizer;
-import g_mungus.zps.client.renderer.text.TextVisualizers;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -9,25 +8,32 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
+import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.CelestialRecords;
 
-/// A book page that's a {@linkplain CelestialRecords record} of a celestial, as books show it: a still portrait of the
-/// celestial, like a photograph pasted in, with its name beneath, in place of the page's text. Such pages can't be
+/// A book page that's a {@linkplain CelestialRecords record} of a celestial, as books show it: a {@linkplain
+/// CelestialSketches sketch} of the celestial, with its name beneath, in place of the page's text. Such pages can't be
 /// edited, as that would only break them.
 public final class CelestialRecordPage {
 
-    /// How many pixels square the portrait is, each drawn {@link #PIXEL_SIZE} across
-    private static final int SIDE = 48;
-    private static final int PIXEL_SIZE = 2;
-
-    /// The width of a book page's text, and how far down from the top of the book it starts
+    /// The width of a book page's text, which the sketch is as wide as, and as tall
     private static final int PAGE_WIDTH = 114;
-    private static final int PAGE_TOP = 32;
 
-    private static final int BACKDROP = 0xFF0C0C14;
-    private static final int BORDER = 0xFF3B2A1A;
+    /// How many GUI pixels across the celestial's drawn in the sketch, leaving room around it for its rings and such
+    private static final int CELESTIAL_SIZE = 96;
+
+    /// How far down from the top of the book the sketch starts: a little above the page's text, as its edges fade out
+    private static final int SKETCH_TOP = 28;
+
     private static final int INK = 0x000000;
+
+    /// The shadow a sketched celestial casts on the page, as big as the sketch with {@link #SHADOW_PADDING} around it,
+    /// for it to soften into. Every celestial's
+    /// sketched in the same pose and framing, so its cube's shadow is always this one. It's made for the pose
+    /// {@link CelestialPortraits#renderPosed} gives, and the sketch's sizes here; it has to be remade if they change.
+    private static final ResourceLocation SHADOW = GenesisMod.id("textures/gui/celestial_record_shadow.png");
+    private static final int SHADOW_PADDING = 16;
 
     private CelestialRecordPage() {
     }
@@ -43,26 +49,27 @@ public final class CelestialRecordPage {
         return known ? id : null;
     }
 
+    private static boolean castsShadows(ResourceLocation id) {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level != null && level.registryAccess().registry(Celestial.REGISTRY_KEY)
+                .flatMap(celestials -> celestials.getOptional(id))
+                .map(Celestial::castsShadows)
+                .orElse(false);
+    }
+
     /// Draws the record of {@code id} on the page of a book whose left edge is at {@code bookLeft}
     public static void render(GuiGraphics guiGraphics, Font font, ResourceLocation id, int bookLeft) {
-        int size = SIDE * PIXEL_SIZE;
-        int left = bookLeft + 36 + (PAGE_WIDTH - size) / 2;
-        int top = PAGE_TOP + 2;
-        guiGraphics.fill(left - 1, top - 1, left + size + 1, top + size + 1, BORDER);
-        guiGraphics.fill(left, top, left + size, top + size, BACKDROP);
-
-        TextVisualizers.Placed portrait = CelestialPortraits.still(id, SIDE);
-        if (portrait != null) {
-            for (int i = 0; i < portrait.chars().size(); i++) {
-                TextVisualizer.Cell cell = portrait.cells()[i];
-                int x = left + cell.column() * PIXEL_SIZE;
-                int y = top + cell.row() * PIXEL_SIZE;
-                guiGraphics.fill(x, y, x + PIXEL_SIZE, y + PIXEL_SIZE, 0xFF000000 | portrait.chars().get(i).color());
-            }
+        int left = bookLeft + 36;
+        if (castsShadows(id)) {
+            RenderSystem.enableBlend();
+            int size = PAGE_WIDTH + 2 * SHADOW_PADDING;
+            guiGraphics.blit(SHADOW, left - SHADOW_PADDING, SKETCH_TOP - SHADOW_PADDING, 0, 0, size, size, size, size);
+            RenderSystem.disableBlend();
         }
+        CelestialSketches.render(guiGraphics, id, left, SKETCH_TOP, PAGE_WIDTH, CELESTIAL_SIZE);
 
         Component name = Celestial.name(id);
-        guiGraphics.drawString(font, name, bookLeft + 36 + (PAGE_WIDTH - font.width(name)) / 2, top + size + 6, INK,
-                false);
+        guiGraphics.drawString(font, name, left + (PAGE_WIDTH - font.width(name)) / 2, SKETCH_TOP + PAGE_WIDTH + 2,
+                INK, false);
     }
 }
