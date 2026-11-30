@@ -6,8 +6,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3d;
 import org.joml.Vector3d;
@@ -29,6 +32,9 @@ public final class Observation {
     /// seventh of the height of the view through a spyglass, at the default field of view.
     private static final double MIN_APPARENT_SIZE = Math.toRadians(1.0);
 
+    /// How far along the line of sight to look for blocks in the way, past which the world's too far off to matter
+    private static final double OCCLUSION_RANGE = 512;
+
     private Observation() {
     }
 
@@ -38,12 +44,15 @@ public final class Observation {
     public record Sighting(ResourceLocation id, boolean largeEnough) {}
 
     /// The nearest celestial whose cube the line of sight from {@code eye} along {@code look} passes through, except
-    /// the one being stood on; null if there's none.
+    /// the one being stood on; null if there's none, or if a block is in the way. Blocks that let you see through
+    /// them, like glass, stained glass and iron bars, aren't in the way: only those with a {@linkplain ClipContext.Block#VISUAL
+    /// visual shape} are.
     ///
     /// @param margin how much bigger than it is to take each celestial's cube to be, as a multiple of its size
     public static @Nullable Sighting sight(Level level, Vec3 eye, Vec3 look, float partialTick, double margin) {
         Registry<Celestial> celestials = level.registryAccess().registry(Celestial.REGISTRY_KEY).orElse(null);
         if (celestials == null) return null;
+        if (blocked(level, eye, look)) return null;
 
         Time time = Time.get(level, partialTick);
         VantagePoint vantagePoint = VantagePoint.get(level, time, new Vector3d(eye.x, eye.y, eye.z));
@@ -73,6 +82,14 @@ public final class Observation {
             nearestDistance = hit;
         }
         return nearest;
+    }
+
+    /// Whether a block that can't be seen through is in the way of the line of sight from {@code eye} along {@code look}
+    private static boolean blocked(Level level, Vec3 eye, Vec3 look) {
+        Vec3 end = eye.add(look.normalize().scale(OCCLUSION_RANGE));
+        ClipContext clip = new ClipContext(eye, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE,
+                CollisionContext.empty());
+        return level.clip(clip).getType() != HitResult.Type.MISS;
     }
 
     /// Whether there's a book to record an observation in
