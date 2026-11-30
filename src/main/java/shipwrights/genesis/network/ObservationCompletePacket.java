@@ -9,6 +9,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import shipwrights.genesis.GenesisMod;
+import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.CelestialRecords;
 import shipwrights.genesis.space.Observation;
 
@@ -16,16 +17,14 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /// Sent by the client when its player has kept {@link #celestial} under their spyglass's crosshair for
-/// {@link Observation#OBSERVE_TICKS}. The server checks they could have, then records it in the book in their offhand.
+/// {@link Observation#OBSERVE_TICKS}. The server takes its word for what was seen, as checking it again there turned
+/// down observations the client had shown as recorded; it only checks they're scoping with a book that has room, and
+/// records it in the book in their offhand.
 public record ObservationCompletePacket(ResourceLocation celestial) implements CustomPacketPayload {
     public static final Type<ObservationCompletePacket> TYPE = new Type<>(GenesisMod.id("observation_complete"));
     public static final StreamCodec<ByteBuf, ObservationCompletePacket> STREAM_CODEC = StreamCodec.composite(
             ResourceLocation.STREAM_CODEC, ObservationCompletePacket::celestial,
             ObservationCompletePacket::new);
-
-    /// How much bigger the server takes celestials to be than the client does when checking they're under the
-    /// crosshair, as the client's time is smoothed and its player's rotation reaches the server late
-    private static final double SERVER_MARGIN = 1.5;
 
     /// How soon after one record a player can be given another, in ticks. Shorter than an observation, to allow for
     /// the client's ticks not lining up with the server's, but long enough that spamming the packet gets nothing.
@@ -48,9 +47,10 @@ public record ObservationCompletePacket(ResourceLocation celestial) implements C
             Long last = LAST_RECORDED.get(player);
             if (last != null && now - last < COOLDOWN_TICKS) return;
 
-            Observation.Sighting sighting = Observation.sight(player.level(), player.getEyePosition(),
-                    player.getViewVector(1f), 0f, SERVER_MARGIN);
-            if (sighting == null || !sighting.id().equals(packet.celestial()) || !sighting.largeEnough()) return;
+            if (player.level().registryAccess().registryOrThrow(Celestial.REGISTRY_KEY)
+                    .getOptional(packet.celestial()).isEmpty()) {
+                return;
+            }
 
             LAST_RECORDED.put(player, now);
             CelestialRecords.addTo(player.getOffhandItem(), packet.celestial());

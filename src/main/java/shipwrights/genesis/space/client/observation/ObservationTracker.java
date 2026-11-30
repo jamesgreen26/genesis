@@ -145,7 +145,7 @@ public final class ObservationTracker {
         }
 
         Observation.Sighting nearest = Observation.sight(minecraft.level, player.getEyePosition(1f),
-                player.getViewVector(1f), 0f, 1.0);
+                player.getViewVector(1f), 0f);
 
         // Looked away from what was just recorded, so it can be observed again
         if (recorded != null && (nearest == null || !nearest.id().equals(recorded))) recorded = null;

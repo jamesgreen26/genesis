@@ -21,8 +21,9 @@ import java.util.Map;
 /// Observing a celestial: looking at it through a spyglass, keeping the crosshair on it for {@link #OBSERVE_TICKS},
 /// which records it as a new page of the book and quill in the player's offhand (see {@link CelestialRecords}). Only celestials big enough in the sky to make out can be observed: not those so far away they're a speck.
 ///
-/// The client tracks the observation and tells the server when it's done; the server checks it then with
-/// {@link #sight}, against a slightly bigger cube, as its time and the player's rotation lag the client's.
+/// The client tracks the observation and tells the server when it's done, which trusts it: checking it again there,
+/// where the time isn't smoothed and the player's rotation arrives late, turned down observations the client had
+/// rightly shown as recorded.
 public final class Observation {
 
     /// How long a celestial has to be kept under the crosshair to be recorded
@@ -47,9 +48,7 @@ public final class Observation {
     /// the one being stood on; null if there's none, or if a block is in the way. Blocks that let you see through
     /// them, like glass, stained glass and iron bars, aren't in the way: only those with a {@linkplain ClipContext.Block#VISUAL
     /// visual shape} are.
-    ///
-    /// @param margin how much bigger than it is to take each celestial's cube to be, as a multiple of its size
-    public static @Nullable Sighting sight(Level level, Vec3 eye, Vec3 look, float partialTick, double margin) {
+    public static @Nullable Sighting sight(Level level, Vec3 eye, Vec3 look, float partialTick) {
         Registry<Celestial> celestials = level.registryAccess().registry(Celestial.REGISTRY_KEY).orElse(null);
         if (celestials == null) return null;
         if (blocked(level, eye, look)) return null;
@@ -70,10 +69,9 @@ public final class Observation {
 
             SkyPosition sky = SkyPosition.of(celestials, celestial, vantagePoint, time, eye);
             double halfExtent = celestial.size() / 2;
-            double reach = halfExtent * margin;
             double hit = Raycast.raycastOBB(origin, direction, new Vector3d(sky.position()),
                     new Matrix3d().rotation(sky.rotation()),
-                    new Vector3d(-reach, -reach, -reach), new Vector3d(reach, reach, reach));
+                    new Vector3d(-halfExtent, -halfExtent, -halfExtent), new Vector3d(halfExtent, halfExtent, halfExtent));
             if (hit >= nearestDistance) continue;
 
             double distance = sky.position().length();
