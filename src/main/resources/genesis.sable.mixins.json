@@ -8,6 +8,7 @@
     "SublevelRenderOffsetHelperMixin"
   ],
   "mixins": [
+    "EntityMixin",
     "Rapier3DInvoker",
     "RapierBoxHandleMixin",
     "RapierConstraintCreationMixin",

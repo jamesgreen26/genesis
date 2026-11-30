@@ -27,8 +27,17 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import com.mojang.authlib.GameProfile;
+import dev.ryanhcode.sable.sublevel.tracking_points.SubLevelTrackingPointSavedData;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
@@ -210,6 +219,103 @@ final class SubLevelTravelTestCases {
             helper.assertTrue(found.boundingBox().toMojang().inflate(3).contains(arrived.position()),
                     "chicken isn't by the sub-level: it's at " + arrived.position() + ", the sub-level at "
                             + found.logicalPose().position());
+        });
+    }
+
+    /// A player who logs out seated aboard a sub-level in space logs back in beside it, not still on the seat in its
+    /// plot: there, their client is told to forget the plot's chunks as Sable puts them out, and disconnects. Sable's
+    /// login point does this, kept in space's data, which it must find as the player loads in the overworld, where
+    /// every joining player is made. Saved and loaded as a joining player is, as a test player can't join: the mods'
+    /// payloads can't be sent to it
+    static void seatedPlayerRejoinsInSpace(GameTestHelper helper) {
+        ServerLevel space = space(helper);
+        MinecraftServer server = space.getServer();
+        String name = testName(helper);
+
+        // Far from every celestial, so nothing arrives anywhere, and apart from noHeightLimitsInSpace's
+        BlockPos centre = new BlockPos(-30_000, 64, 30_000);
+        forceLoad(helper, space, centre, 2);
+        BlockPos controllerPos = centre.above();
+        space.setBlock(controllerPos, ModBlocks.OCTO_CONTROLLER.get().defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH), 3);
+        ServerSubLevel subLevel = assemble(space, centre, name, false, List.of(controllerPos));
+        BlockPos seatPos = find(space, subLevel, ModBlocks.OCTO_CONTROLLER.get());
+        helper.assertTrue(seatPos != null, "the controller isn't in the sub-level");
+        OctoMountingEntity seat = ModEntities.OCTO_MOUNTING.get().create(space);
+        helper.assertTrue(seat != null, "couldn't create a seat");
+        seat.moveTo(seatPos.getX() + 0.5, seatPos.getY(), seatPos.getZ() + 0.5);
+        space.addFreshEntity(seat);
+
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "genesis-test-rider");
+        forgetLoginPoint(helper, space, profile.getId());
+        ServerPlayer player = player(server, space, profile);
+        Vector3dc aboard = subLevel.logicalPose().position();
+        player.moveTo(aboard.x(), aboard.y() + 2, aboard.z());
+        helper.assertTrue(player.startRiding(seat, true), "the player couldn't sit on the seat");
+        helper.assertTrue(!SableCompanion.INSTANCE.isInPlotGrid(player),
+                "the seated player is in the sub-level's plot, at " + player.position());
+
+        // Saved as they log out, and the seat taken with them
+        CompoundTag saved = player.saveWithoutId(new CompoundTag());
+        player.stopRiding();
+        seat.discard();
+        helper.assertTrue(saved.contains("RootVehicle"), "the player wasn't saved seated");
+        helper.assertTrue(SubLevelTrackingPointSavedData.getOrLoad(space).getTrackingPoint(profile.getId()) != null,
+                "Sable kept no login point in space for the seated player");
+
+        ServerPlayer rejoined = player(server, server.overworld(), profile);
+        rejoined.load(saved);
+        helper.assertTrue(SubLevelTrackingPointSavedData.getOrLoad(space).getTrackingPoint(profile.getId()) == null,
+                "Sable didn't find the player's login point in space");
+        helper.assertTrue(!saved.contains("RootVehicle"), "the player will be seated again as they join");
+        helper.assertTrue(rejoined.serverLevel() == space,
+                "the player loaded in " + rejoined.serverLevel().dimension().location() + ", not space");
+        helper.assertTrue(!SableCompanion.INSTANCE.isInPlotGrid(rejoined),
+                "the player loaded in the sub-level's plot, at " + rejoined.position());
+        // By where it is, as its bounds are only found as it ticks, which it hasn't yet
+        Vector3dc at = subLevel.logicalPose().position();
+        helper.assertTrue(rejoined.position().closerThan(new Vec3(at.x(), at.y(), at.z()), 3),
+                "the player isn't by the sub-level: they're at " + rejoined.position() + ", the sub-level at " + at);
+        helper.succeed();
+    }
+
+    /// A player of {@code profile} in {@code level}, with a connection to nowhere, as seating them tells it where
+    /// they've gone. Never added to the level
+    private static ServerPlayer player(MinecraftServer server, ServerLevel level, GameProfile profile) {
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer player = new ServerPlayer(server, level, profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        new ServerGamePacketListenerImpl(server, connection, player, cookie);
+        return player;
+    }
+
+    /// Forgets the login point Sable keeps in {@code space} for the player {@code id} when {@code helper}'s test ends,
+    /// passed or failed, should it still be there
+    private static void forgetLoginPoint(GameTestHelper helper, ServerLevel space, UUID id) {
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override
+            public void testStructureLoaded(GameTestInfo testInfo) {
+            }
+
+            @Override
+            public void testPassed(GameTestInfo test, GameTestRunner runner) {
+                forget();
+            }
+
+            @Override
+            public void testFailed(GameTestInfo test, GameTestRunner runner) {
+                forget();
+            }
+
+            @Override
+            public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+            }
+
+            private void forget() {
+                SubLevelTrackingPointSavedData points = SubLevelTrackingPointSavedData.getOrLoad(space);
+                if (points.getTrackingPoint(id) != null) points.removeTrackingPoint(id);
+            }
         });
     }
 

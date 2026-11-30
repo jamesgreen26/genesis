@@ -34,6 +34,12 @@ public class SubLevelTravelGameTests {
         SubLevelTravelTestCases.seatedRiderLeavesForSpace(helper);
     }
 
+    @GameTest(template = TEMPLATE, timeoutTicks = 100, batch = BATCH)
+    public static void seatedPlayerRejoinsInSpace(GameTestHelper helper) {
+        if (withoutSable(helper)) return;
+        SubLevelTravelTestCases.seatedPlayerRejoinsInSpace(helper);
+    }
+
     @GameTest(template = TEMPLATE, timeoutTicks = 200, batch = BATCH)
     public static void subLevelArrivesFromSpace(GameTestHelper helper) {
         if (withoutSable(helper)) return;
