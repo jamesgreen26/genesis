@@ -6,8 +6,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import shipwrights.genesis.GenesisMod;
 
-/// Scales vanilla gravity by the {@linkplain Celestial#mass() mass} of the celestial a dimension represents. Space has
-/// no gravity, and dimensions without a celestial keep vanilla gravity.
+/// Scales vanilla gravity by a dimension's {@linkplain DimensionExtras#gravity() gravity}. Dimensions without
+/// {@link DimensionExtras} keep vanilla gravity.
 ///
 /// Applied to living entities, other falling entities (items, projectiles, falling blocks...), particles and fall damage
 /// through mixins and {@link #onLivingFall}.
@@ -17,14 +17,9 @@ public final class Gravity {
     private Gravity() {
     }
 
-    /// Multiplier on vanilla gravity in this level: 0 in space, the celestial's mass on a celestial, otherwise 1
+    /// Multiplier on vanilla gravity in this level: its dimension's gravity, otherwise 1
     public static double multiplier(Level level) {
-        if (GenesisMod.isSpaceLikeDimension(level)) return 0;
-        // Tolerates the registry being absent rather than crashing a tick
-        return level.registryAccess().registry(Celestial.REGISTRY_KEY)
-                .flatMap(celestials -> celestials.getOptional(level.dimension().location()))
-                .map(Celestial::mass)
-                .orElse(1.0);
+        return DimensionExtras.of(level).map(DimensionExtras::gravity).orElse(1.0);
     }
 
     /// Fall damage counts blocks fallen rather than impact speed, so it's scaled separately to match how hard a fall

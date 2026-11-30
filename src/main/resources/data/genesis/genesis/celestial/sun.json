@@ -2,7 +2,6 @@
   "castsLight": true,
   "castsShadows": false,
   "size": 9600,
-  "mass": 8,
   "surfaceTemperature": 516796,
   "heatFalloff": 3.983,
   "transformProvider": {

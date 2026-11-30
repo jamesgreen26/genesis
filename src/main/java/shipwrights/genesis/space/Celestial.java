@@ -22,7 +22,6 @@ import java.util.Map;
 
 /// @param size diameter in blocks. 0 for a point with nothing to see or land on, such as the centre a binary star
 ///             system's stars orbit; one should have no visualizer or dimension
-/// @param mass multiplier on vanilla gravity in its dimension, relative to the overworld's 1 (see {@link Gravity})
 /// @param surfaceTemperature temperature of open space at its surface in kelvin, which it heats space around it to
 ///                           (see {@link StarHeat}); 0 if it gives off no heat
 /// @param heatFalloff how steeply its heat drops with distance: the temperature it gives is in proportion to
@@ -32,15 +31,14 @@ public record Celestial(
         boolean castsLight,
         boolean castsShadows,
         double size,
-        double mass,
         double surfaceTemperature,
         double heatFalloff,
         TransformProvider transformProvider
 ) {
     /// A celestial whose heat, if it has any, falls off radiatively
-    public Celestial(boolean castsLight, boolean castsShadows, double size, double mass, double surfaceTemperature,
+    public Celestial(boolean castsLight, boolean castsShadows, double size, double surfaceTemperature,
                      TransformProvider transformProvider) {
-        this(castsLight, castsShadows, size, mass, surfaceTemperature, HeatSource.RADIATIVE, transformProvider);
+        this(castsLight, castsShadows, size, surfaceTemperature, HeatSource.RADIATIVE, transformProvider);
     }
 
     public static final ResourceKey<Registry<Celestial>> REGISTRY_KEY
@@ -80,7 +78,6 @@ public record Celestial(
                 Codec.BOOL.fieldOf("castsLight").forGetter(Celestial::castsLight),
                 MoreCodecs.bool(true).fieldOf("castsShadows").forGetter(Celestial::castsShadows),
                 MoreCodecs.doubleRange(Schema.Range.atLeast(0)).fieldOf("size").forGetter(Celestial::size),
-                MoreCodecs.doubleRange(Schema.Range.atLeast(0)).fieldOf("mass").forGetter(Celestial::mass),
                 MoreCodecs.strictOptionalField(Codec.DOUBLE, "surfaceTemperature", 0.0).forGetter(Celestial::surfaceTemperature),
                 MoreCodecs.strictOptionalField(MoreCodecs.doubleRange(Schema.Range.above(0)), "heatFalloff", HeatSource.RADIATIVE).forGetter(Celestial::heatFalloff),
                 TransformProvider.DISPATCH_CODEC.fieldOf("transformProvider").forGetter(Celestial::transformProvider)

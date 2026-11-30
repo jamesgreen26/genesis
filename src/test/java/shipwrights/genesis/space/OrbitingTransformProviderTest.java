@@ -37,7 +37,7 @@ class OrbitingTransformProviderTest {
     @BeforeEach
     void setUp() {
         celestials = new MappedRegistry<>(Celestial.REGISTRY_KEY, Lifecycle.stable());
-        register(STAR, new Celestial(false, false, 10, 1e6, 0, new StaticTransformProvider(STAR_POSITION, new Vector3d())));
+        register(STAR, new Celestial(false, false, 10, 0, new StaticTransformProvider(STAR_POSITION, new Vector3d())));
     }
 
     @Test
@@ -121,7 +121,7 @@ class OrbitingTransformProviderTest {
     @Test
     void dayLengthIsMeasuredRelativeToParent() {
         double dayLength = 2400;
-        register(PLANET, new Celestial(false, false, 5, 1e3, 0, new OrbitingTransformProvider(
+        register(PLANET, new Celestial(false, false, 5, 0, new OrbitingTransformProvider(
                 STAR, 10000, 50000, 0, 0, 0, 0, 0,
                 new OrbitingTransformProvider.Rotation(Optional.of(dayLength), 0, 0))));
 
@@ -133,7 +133,7 @@ class OrbitingTransformProviderTest {
     @Test
     void parentSetsInTheWestAfterNoon() {
         double dayLength = 2400;
-        register(PLANET, new Celestial(false, false, 5, 1e3, 0, new OrbitingTransformProvider(
+        register(PLANET, new Celestial(false, false, 5, 0, new OrbitingTransformProvider(
                 STAR, 10000, 50000, 0, 0, 0, 0, 0,
                 new OrbitingTransformProvider.Rotation(Optional.of(dayLength), 0, 0))));
 
@@ -147,7 +147,7 @@ class OrbitingTransformProviderTest {
     void nestedOrbitsFollowTheirParents() {
         double planetRadius = 10000, moonRadius = 100;
         register(PLANET, orbit(STAR, planetRadius, 50000, 0, 0, 0, 0, 0));
-        register(MOON, new Celestial(false, false, 1, 1, 0, new OrbitingTransformProvider(
+        register(MOON, new Celestial(false, false, 1, 0, new OrbitingTransformProvider(
                 PLANET, moonRadius, 3000, 0, 10, 0, 0, 0, OrbitingTransformProvider.Rotation.TIDALLY_LOCKED)));
 
         for (double t : new double[]{0, 750, 12500, 1e7}) {
@@ -187,7 +187,7 @@ class OrbitingTransformProviderTest {
     void decodesThroughTypeDispatch() {
         Celestial.TransformProvider.register(OrbitingTransformProvider.TYPE, OrbitingTransformProvider.CODEC);
         Celestial celestial = Celestial.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
-                {"castsLight": false, "castsShadows": true, "size": 29, "mass": 1,
+                {"castsLight": false, "castsShadows": true, "size": 29,
                  "transformProvider": {"type": "genesis:orbiting", "parent": "genesis:star", "distance": 750,
                                        "period": 184329, "rotation": {"dayLength": "tidally_locked"}}}"""))
                 .getOrThrow(false, error -> {
@@ -224,7 +224,7 @@ class OrbitingTransformProviderTest {
 
     private static Celestial orbit(ResourceLocation parent, double distance, double period, double eccentricity,
                                    double inclination, double inclinationDirection, double periapsisAngle, double startAngle) {
-        return new Celestial(false, false, 5, 1e3, 0, new OrbitingTransformProvider(parent, distance, period,
+        return new Celestial(false, false, 5, 0, new OrbitingTransformProvider(parent, distance, period,
                 eccentricity, inclination, inclinationDirection, periapsisAngle, startAngle,
                 OrbitingTransformProvider.Rotation.TIDALLY_LOCKED));
     }

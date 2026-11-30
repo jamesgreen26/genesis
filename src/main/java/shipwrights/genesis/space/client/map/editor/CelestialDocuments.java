@@ -21,7 +21,7 @@ import java.util.List;
 /// The JSON files that make up a celestial, each read by a codec from a registry folder of a pack. The editor works
 /// from this list, so a celestial gaining another file only needs another entry here.
 public final class CelestialDocuments {
-    /// How the celestial behaves: its size, mass, orbit and so on. In a data pack.
+    /// How the celestial behaves in space: its size, orbit and so on. In a data pack.
     public static final Document<Celestial> DATA = new Document<>("data", PackType.SERVER_DATA,
             Celestial.REGISTRY_KEY, Celestial.CODEC);
     /// How the celestial looks. In a resource pack.

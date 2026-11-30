@@ -50,7 +50,7 @@ class CelestialProjectTest {
     private static CelestialProject projectWithOne(Path workspace) {
         CelestialProject project = CelestialProject.load(workspace, Map.of());
         ProjectCelestial celestial = new ProjectCelestial(ID);
-        JsonObject data = JsonParser.parseString("{\"size\": 100, \"mass\": 5}").getAsJsonObject();
+        JsonObject data = JsonParser.parseString("{\"size\": 100}").getAsJsonObject();
         celestial.setJson(CelestialDocuments.DATA, data);
         celestial.setJson(CelestialDocuments.APPEARANCE,
                 JsonParser.parseString("{\"components\": [{\"type\": \"genesis:shaded_cube\"}], \"drawShadows\": false}"));
@@ -227,7 +227,7 @@ class CelestialProjectTest {
     private static ProjectCelestial orbiting(ResourceLocation id, String parent) {
         ProjectCelestial celestial = new ProjectCelestial(id);
         celestial.setJson(CelestialDocuments.DATA, JsonParser.parseString("""
-                {"castsLight": false, "castsShadows": false, "size": 10, "mass": 1, "transformProvider":
+                {"castsLight": false, "castsShadows": false, "size": 10, "transformProvider":
                   {"type": "genesis:orbiting", "parent": "%s", "distance": 1000, "period": 24000}}
                 """.formatted(parent)));
         celestial.setJson(CelestialDocuments.APPEARANCE, JsonParser.parseString("{\"components\": []}"));
@@ -245,7 +245,7 @@ class CelestialProjectTest {
     private static CelestialProject.Defaults sunDefaults() {
         return new CelestialProject.Defaults(Map.of(
                 CelestialDocuments.DATA, JsonParser.parseString("""
-                        {"castsLight": true, "castsShadows": false, "size": 100, "mass": 1000, "transformProvider":
+                        {"castsLight": true, "castsShadows": false, "size": 100, "transformProvider":
                           {"type": "genesis:static", "position": [0, 0, 0], "rotation": [0, 0, 0]}}
                         """),
                 CelestialDocuments.APPEARANCE, JsonParser.parseString("{\"components\": []}")
