@@ -90,16 +90,21 @@ public final class CelestialPortraits {
     /// How far above the light's plane the view is, as the tangent of the angle
     private static final double ELEVATION = 0.3;
 
-    /// A portrait of {@code id}, {@code side} pixels square, with its top left in the cell {@code left}, {@code top}
-    private record Key(ResourceLocation id, int side, int left, int top) {}
+    /// A portrait of {@code id}, {@code side} pixels square, with its top left in the cell {@code left}, {@code top},
+    /// of {@code frames} frames: a whole loop, or one, for a still
+    private record Key(ResourceLocation id, int side, int left, int top, int frames) {}
 
     /// A portrait's frames, in order, of which the first {@link #drawn} have been drawn
     private static final class Portrait {
-        final TextVisualizers.Placed[] frames = new TextVisualizers.Placed[FRAMES];
+        final TextVisualizers.Placed[] frames;
         int drawn;
         /// When it shows the celestial, the same for every frame, so only its turning changes; set as the first is
         /// drawn
         @Nullable Time time;
+
+        Portrait(int frames) {
+            this.frames = new TextVisualizers.Placed[frames];
+        }
     }
 
     private static final Map<Key, Portrait> PORTRAITS = new HashMap<>();
@@ -112,16 +117,25 @@ public final class CelestialPortraits {
     /// The portrait of {@code id}, {@code side} pixels square, with its top left in the cell {@code left},
     /// {@code top}, as it is now in its loop; null if none of it's been drawn yet, in which case it soon will be
     public static TextVisualizers.@Nullable Placed get(ResourceLocation id, int side, int left, int top) {
-        Key key = new Key(id, side, left, top);
-        Portrait portrait = PORTRAITS.get(key);
-        if (portrait == null) {
-            PORTRAITS.put(key, new Portrait());
-            UNFINISHED.add(key);
-            return null;
-        }
+        Portrait portrait = portrait(new Key(id, side, left, top, FRAMES));
         if (portrait.drawn == 0) return null;
         int frame = (int) (Util.getMillis() % LOOP_MILLIS * FRAMES / LOOP_MILLIS);
         return portrait.frames[Math.min(frame, portrait.drawn - 1)];
+    }
+
+    /// A still portrait of {@code id}, {@code side} pixels square, as the first frame of its loop; null if it hasn't
+    /// been drawn yet, in which case it soon will be
+    public static TextVisualizers.@Nullable Placed still(ResourceLocation id, int side) {
+        Portrait portrait = portrait(new Key(id, side, 0, 0, 1));
+        return portrait.drawn == 0 ? null : portrait.frames[0];
+    }
+
+    /// The portrait {@code key} describes, asked to be drawn if it hasn't been
+    private static Portrait portrait(Key key) {
+        return PORTRAITS.computeIfAbsent(key, k -> {
+            UNFINISHED.add(k);
+            return new Portrait(k.frames());
+        });
     }
 
     @SubscribeEvent
@@ -143,15 +157,16 @@ public final class CelestialPortraits {
             if (celestial == null || visualizer == null) {
                 // Nothing to draw: an empty portrait, so it isn't asked for again
                 Arrays.fill(portrait.frames, new TextVisualizers.Placed(List.of(), new TextVisualizer.Cell[0]));
-                portrait.drawn = FRAMES;
+                portrait.drawn = key.frames();
             }
             if (portrait.time == null) portrait.time = Time.get(level, 0f);
-            for (; budget > 0 && portrait.drawn < FRAMES; budget--, portrait.drawn++) {
+            for (; budget > 0 && portrait.drawn < key.frames(); budget--, portrait.drawn++) {
+                // A whole turn over a loop of the frames there'd be, so a still is the loop's first
                 double turn = 2 * Math.PI * portrait.drawn / FRAMES;
                 portrait.frames[portrait.drawn] = frame(draw(minecraft, key, celestial, visualizer, celestials,
                         portrait.time, turn), key);
             }
-            if (portrait.drawn == FRAMES) unfinished.remove();
+            if (portrait.drawn == key.frames()) unfinished.remove();
         }
     }
 

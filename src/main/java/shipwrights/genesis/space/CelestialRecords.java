@@ -52,6 +52,18 @@ public final class CelestialRecords {
         return contents.substring(hashStart + 1).strip().equalsIgnoreCase(hash(id)) ? id : null;
     }
 
+    /// The celestial a whole page records, if it's a record and nothing else, with the right hash
+    public static @Nullable ResourceLocation readPage(String page) {
+        String open = "<" + TAG + ">";
+        String close = "</" + TAG + ">";
+        String stripped = page.strip();
+        if (!stripped.startsWith(open) || !stripped.endsWith(close) || stripped.length() < open.length() + close.length()) {
+            return null;
+        }
+        String contents = stripped.substring(open.length(), stripped.length() - close.length());
+        return contents.contains("<") ? null : read(contents);
+    }
+
     private static String hash(ResourceLocation id) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest((SALT + id).getBytes(StandardCharsets.UTF_8));
