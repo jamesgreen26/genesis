@@ -57,7 +57,7 @@ import java.util.Set;
 ///
 /// Portraits are asked for while displays are being drawn, in the middle of drawing the level, so their frames are
 /// drawn at the start of following frames, a few at a time, and kept until the resources or the world change. Until
-/// a frame's been drawn, the last one drawn before it stands in for it.
+/// they've all been drawn, the first stands still for the loop.
 @Mod.EventBusSubscriber(modid = GenesisMod.MOD_ID, value = Dist.CLIENT)
 public final class CelestialPortraits {
 
@@ -144,8 +144,11 @@ public final class CelestialPortraits {
             return new Portrait(key);
         });
         if (portrait.drawn == 0) return null;
+        // Held still on the first frame until the loop's all drawn: following the newest frame drawn, several of
+        // which are drawn a frame, would spin it round far too fast, and jump back when the loop came round
+        if (portrait.drawn < FRAMES) return portrait.frames[0];
         int frame = (int) (Util.getMillis() % LOOP_MILLIS * FRAMES / LOOP_MILLIS);
-        return portrait.frames[Math.min(frame, portrait.drawn - 1)];
+        return portrait.frames[frame];
     }
 
 
