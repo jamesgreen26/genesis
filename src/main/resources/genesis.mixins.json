@@ -9,6 +9,7 @@
   },
   "client": [
     "ClientLevelMixin",
+    "GuiAccessor",
     "GuiMixin",
     "LevelRendererMixin",
     "MinecraftMixin",

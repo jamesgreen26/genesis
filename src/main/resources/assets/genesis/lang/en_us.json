@@ -212,5 +212,13 @@
   "genesis.editor.problem.unplaceable": "Can't be placed among the other celestials: check what it's placed relative to",
   "genesis.editor.reset": "Reset",
   "genesis.editor.reset.confirm": "Confirm reset",
-  "genesis.editor.reset.tooltip": "Put this celestial back as the game has it"
+  "genesis.editor.reset.tooltip": "Put this celestial back as the game has it",
+  "genesis.observation.hold_steady": "Hold steady",
+  "genesis.observation.recorded": "Recorded %s",
+  "genesis.observation.prompt": "Hold %s to observe",
+  "key.genesis.observe": "Observe Celestial",
+  "key.categories.genesis": "Genesis",
+  "genesis.observation.too_far": "Too far away to make out",
+  "genesis.observation.needs_book": "Hold a book and quill in your offhand to record",
+  "genesis.observation.book_full": "Your book has no room for another page"
 }

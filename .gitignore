@@ -15,3 +15,4 @@ run-data/
 /local
 gametest.log
 .claude
+/local.properties

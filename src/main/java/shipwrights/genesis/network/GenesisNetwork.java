@@ -22,9 +22,18 @@ public final class GenesisNetwork {
                 .decoder(CelestialTravelPacket::decode)
                 .consumerMainThread(CelestialTravelPacket::handle)
                 .add();
+        CHANNEL.messageBuilder(ObservationCompletePacket.class, 1, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ObservationCompletePacket::encode)
+                .decoder(ObservationCompletePacket::decode)
+                .consumerMainThread(ObservationCompletePacket::handle)
+                .add();
     }
 
     public static void sendTo(ServerPlayer player, Object packet) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    public static void sendToServer(Object packet) {
+        CHANNEL.sendToServer(packet);
     }
 }
