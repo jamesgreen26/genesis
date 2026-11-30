@@ -41,7 +41,6 @@ import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.Time;
 import shipwrights.genesis.space.VantagePoint;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -52,7 +51,8 @@ import java.util.Set;
 
 /// Pixel portraits of celestials, for text displays to show {@linkplain shipwrights.genesis.space.CelestialRecords
 /// records} of them: each celestial drawn offscreen as it was when first asked for, lit from the side by whatever
-/// lights it, and boiled down to a square of pixels. Each portrait is a loop of {@link #FRAMES} frames of the
+/// lights it, and boiled down to a display's worth of pixels, the celestial in the middle and the space around it
+/// filling the rest. Each portrait is a loop of {@link #FRAMES} frames of the
 /// celestial turning on a turntable under that light, once every {@link #LOOP_MILLIS}.
 ///
 /// Portraits are asked for while displays are being drawn, in the middle of drawing the level, so their frames are
@@ -106,16 +106,27 @@ public final class CelestialPortraits {
     /// faces are evenly bright, with no shading to show the cube's full extent
     private static final double POSED_LIGHT_SOURCE_SCALE = 1.2;
 
-    /// A portrait of {@code id}, {@code side} pixels square, with its top left in the cell {@code left}, {@code top}
-    private record Key(ResourceLocation id, int side, int left, int top) {}
+    /// A portrait of {@code id}, {@code columns} by {@code rows} pixels, filling a display that size
+    private record Key(ResourceLocation id, int columns, int rows) {}
 
     /// A portrait's frames, in order, of which the first {@link #drawn} have been drawn
     private static final class Portrait {
         final TextVisualizers.Placed[] frames = new TextVisualizers.Placed[FRAMES];
+        /// Every cell of the display, a row at a time from the top: the cells of every frame, as each fills them all
+        final TextVisualizer.Cell[] cells;
         int drawn;
         /// When it shows the celestial, the same for every frame, so only its turning changes; set as the first is
         /// drawn
         @Nullable Time time;
+
+        Portrait(Key key) {
+            cells = new TextVisualizer.Cell[key.columns() * key.rows()];
+            for (int row = 0; row < key.rows(); row++) {
+                for (int column = 0; column < key.columns(); column++) {
+                    cells[row * key.columns() + column] = new TextVisualizer.Cell(column, row);
+                }
+            }
+        }
     }
 
     private static final Map<Key, Portrait> PORTRAITS = new HashMap<>();
@@ -125,12 +136,12 @@ public final class CelestialPortraits {
     private CelestialPortraits() {
     }
 
-    /// The portrait of {@code id}, {@code side} pixels square, with its top left in the cell {@code left},
-    /// {@code top}, as it is now in its loop; null if none of it's been drawn yet, in which case it soon will be
-    public static TextVisualizers.@Nullable Placed get(ResourceLocation id, int side, int left, int top) {
-        Portrait portrait = PORTRAITS.computeIfAbsent(new Key(id, side, left, top), key -> {
+    /// The portrait of {@code id} filling a display {@code columns} by {@code rows} cells, as it is now in its loop;
+    /// null if none of it's been drawn yet, in which case it soon will be
+    public static TextVisualizers.@Nullable Placed get(ResourceLocation id, int columns, int rows) {
+        Portrait portrait = PORTRAITS.computeIfAbsent(new Key(id, columns, rows), key -> {
             UNFINISHED.add(key);
-            return new Portrait();
+            return new Portrait(key);
         });
         if (portrait.drawn == 0) return null;
         int frame = (int) (Util.getMillis() % LOOP_MILLIS * FRAMES / LOOP_MILLIS);
@@ -163,7 +174,7 @@ public final class CelestialPortraits {
             for (; budget > 0 && portrait.drawn < FRAMES; budget--, portrait.drawn++) {
                 double turn = 2 * Math.PI * portrait.drawn / FRAMES;
                 portrait.frames[portrait.drawn] = frame(draw(minecraft, key, celestial, visualizer, celestials,
-                        portrait.time, turn), key);
+                        portrait.time, turn), key, portrait.cells);
             }
             if (portrait.drawn == FRAMES) unfinished.remove();
         }
@@ -187,14 +198,12 @@ public final class CelestialPortraits {
         UNFINISHED.clear();
     }
 
-    /// A frame's pixels, from the colours drawn, a cell of them at a time
-    private static TextVisualizers.Placed frame(NativeImage image, Key key) {
-        int side = key.side();
-        List<TextVisualizers.VisualChar> chars = new ArrayList<>();
-        List<TextVisualizer.Cell> cells = new ArrayList<>();
+    /// A frame's pixels, from the colours drawn, a cell of them at a time, in {@code cells}
+    private static TextVisualizers.Placed frame(NativeImage image, Key key, TextVisualizer.Cell[] cells) {
+        TextVisualizers.VisualChar[] chars = new TextVisualizers.VisualChar[cells.length];
         int samples = SUPERSAMPLING * SUPERSAMPLING;
-        for (int row = 0; row < side; row++) {
-            for (int column = 0; column < side; column++) {
+        for (int row = 0; row < key.rows(); row++) {
+            for (int column = 0; column < key.columns(); column++) {
                 int r = 0, g = 0, b = 0;
                 for (int y = 0; y < SUPERSAMPLING; y++) {
                     for (int x = 0; x < SUPERSAMPLING; x++) {
@@ -207,21 +216,20 @@ public final class CelestialPortraits {
                 r /= samples;
                 g /= samples;
                 b /= samples;
-                chars.add(new TextVisualizers.VisualChar(' ', ' ', r << 16 | g << 8 | b, true));
-                cells.add(new TextVisualizer.Cell(key.left() + column, key.top() + row));
+                chars[row * key.columns() + column] = new TextVisualizers.VisualChar(' ', ' ', r << 16 | g << 8 | b, true);
             }
         }
         image.close();
-        return new TextVisualizers.Placed(chars, cells.toArray(TextVisualizer.Cell[]::new));
+        return new TextVisualizers.Placed(Arrays.asList(chars), cells);
     }
 
     /// The celestial drawn offscreen and read back, top row first, turned {@code turn} radians about its own axis from
     /// how it really is (see {@link #render})
     private static NativeImage draw(Minecraft minecraft, Key key, Celestial celestial, CelestialVisualizer visualizer,
                                     Registry<Celestial> realCelestials, Time time, double turn) {
-        int resolution = key.side() * SUPERSAMPLING;
-        TextureTarget target = new TextureTarget(resolution, resolution, true, Minecraft.ON_OSX);
-        NativeImage image = new NativeImage(resolution, resolution, false);
+        int width = key.columns() * SUPERSAMPLING, height = key.rows() * SUPERSAMPLING;
+        TextureTarget target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
+        NativeImage image = new NativeImage(width, height, false);
         try {
             render(target, 0f, key.id(), celestial, visualizer, realCelestials, time, turn);
             RenderSystem.bindTexture(target.getColorTextureId());
@@ -337,8 +345,8 @@ public final class CelestialPortraits {
 
     /// Draws the celestial {@code id}, of those in {@code celestials}, into {@code target}, cleared first to the grey
     /// {@code background}, seen from {@code camera} looking along {@code forward}, {@code up} being up, from about
-    /// {@code distance} away, through a field of view {@code fov} radians across. Leaves {@code target} bound for
-    /// drawing to.
+    /// {@code distance} away, through a field of view {@code fov} radians across its narrower side; the wider side,
+    /// when it isn't square, shows more of what's around. Leaves {@code target} bound for drawing to.
     private static void draw(TextureTarget target, float background, ResourceLocation id, CelestialVisualizer visualizer,
                              Registry<Celestial> celestials, Time time, Vec3 camera, Vector3dc forward, Vector3dc up,
                              double distance, double fov) {
@@ -366,7 +374,9 @@ public final class CelestialPortraits {
         FogRenderer.setupNoFog();
         try {
             // Near and far planes don't matter much: celestials are drawn with depth clamping, at depths of their own
-            RenderSystem.setProjectionMatrix(new Matrix4f().setPerspective((float) fov, 1f,
+            float aspect = (float) target.width / target.height;
+            double fovY = aspect < 1 ? 2 * Math.atan(Math.tan(fov / 2) / aspect) : fov;
+            RenderSystem.setProjectionMatrix(new Matrix4f().setPerspective((float) fovY, aspect,
                     (float) (distance * 1e-3), (float) (distance * 4)), VertexSorting.DISTANCE_TO_ORIGIN);
             CelestialRenderDispatcher.renderCelestials(poseStack, camera, celestials, visualizers, time,
                     VantagePoint.InSpace.INSTANCE, null, component -> true, 0, CelestialRenderDispatcher.DEPTH_STEP);

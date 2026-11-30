@@ -53,15 +53,14 @@ public final class CelestialTextVisualizer implements TextVisualizer {
                 .orElse(false);
     }
 
-    /// A portrait as big as fits, in the middle of the display. Until it's been drawn, nothing, rather than the text
-    /// for a frame or two.
+    /// A portrait filling the display, the celestial as big as fits in the middle. Until it's been drawn, nothing,
+    /// rather than the text for a frame or two.
     ///
     /// Overrides {@code TextVisualizer.draw}, from ZPS versions that have it; ZPS versions without it show the text.
     public TextVisualizers.@Nullable Placed draw(String text, DyeColor dye, int columns, int rows) {
         ResourceLocation id = CelestialRecords.read(text);
-        int side = Math.min(columns, rows);
-        if (id == null || side <= 0 || !known(id)) return null;
-        TextVisualizers.Placed portrait = CelestialPortraits.get(id, side, (columns - side) / 2, (rows - side) / 2);
+        if (id == null || columns <= 0 || rows <= 0 || !known(id)) return null;
+        TextVisualizers.Placed portrait = CelestialPortraits.get(id, columns, rows);
         return portrait != null ? portrait : new TextVisualizers.Placed(List.of(), new Cell[0]);
     }
 }
