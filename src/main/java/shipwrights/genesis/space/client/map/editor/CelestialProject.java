@@ -75,7 +75,7 @@ public final class CelestialProject {
             Each zip here is both a resource pack and a data pack. Celestials are made of two halves:
 
               - assets/ (client): how they look - their visuals and textures
-              - data/   (server): how they behave - size, mass, orbit and so on
+              - data/   (server): how they behave - size, orbit and so on
 
             So a zip has to be loaded BOTH ways for its celestials to work. Loaded only one way, they'll be missing
             or invisible.

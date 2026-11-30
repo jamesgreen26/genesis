@@ -319,7 +319,7 @@ public final class CelestialPortraits {
                 return real.getType();
             }
         };
-        return new Celestial(celestial.castsLight(), celestial.castsShadows(), celestial.size(), celestial.mass(),
+        return new Celestial(celestial.castsLight(), celestial.castsShadows(), celestial.size(),
                 celestial.surfaceTemperature(), celestial.heatFalloff(), still);
     }
 
@@ -418,7 +418,7 @@ public final class CelestialPortraits {
         MappedRegistry<Celestial> registry = new MappedRegistry<>(Celestial.REGISTRY_KEY, Lifecycle.stable());
         for (Map.Entry<ResourceKey<Celestial>, Celestial> entry : celestials.entrySet()) {
             Celestial each = entry.getKey().location().equals(id)
-                    ? new Celestial(celestial.castsLight(), celestial.castsShadows(), celestial.size(), celestial.mass(),
+                    ? new Celestial(celestial.castsLight(), celestial.castsShadows(), celestial.size(),
                             celestial.surfaceTemperature(), celestial.heatFalloff(), turning)
                     : entry.getValue();
             registry.register(entry.getKey(), each, RegistrationInfo.BUILT_IN);

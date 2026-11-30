@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.space.TimeSmoothing;
-import shipwrights.genesis.worldgen.FallbackBiome;
+import shipwrights.genesis.space.DimensionExtras;
 
 @Mixin(ClientLevel.class)
 public abstract class ClientLevelMixin implements TimeSmoothing.Smoothed {
@@ -88,11 +88,13 @@ public abstract class ClientLevelMixin implements TimeSmoothing.Smoothed {
     }
 
     /// Where it hasn't loaded the chunks, the client takes the biome to be plains, tinting the fog and sky there plains'
-    /// blue. Take it to be the dimension's {@link FallbackBiome} instead, where it has one
+    /// blue. Take it to be the dimension's {@linkplain DimensionExtras#fallbackBiome() fallback biome} instead, where it
+    /// has one
     @Inject(method = "getUncachedNoiseBiome", at = @At("HEAD"), cancellable = true)
     private void genesis$fallBackToDimensionBiome(int x, int y, int z, CallbackInfoReturnable<Holder<Biome>> cir) {
         ClientLevel level = (ClientLevel) (Object) this;
-        FallbackBiome.of(level).flatMap(fallback -> level.registryAccess().registryOrThrow(Registries.BIOME)
-                .getHolder(fallback.biome())).ifPresent(cir::setReturnValue);
+        DimensionExtras.of(level).flatMap(DimensionExtras::fallbackBiomeKey)
+                .flatMap(biome -> level.registryAccess().registryOrThrow(Registries.BIOME).getHolder(biome))
+                .ifPresent(cir::setReturnValue);
     }
 }
