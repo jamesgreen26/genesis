@@ -84,8 +84,9 @@ public final class CelestialPortraits {
     /// How much room is left around the celestial, as a multiple of what it takes up
     private static final double FRAMING = 1.1;
 
-    /// How far round from the light the view is, so the line between day and night shows
-    private static final double VIEW_ANGLE = Math.toRadians(40);
+    /// How far round from the light the view is: well round to the side, so the line between day and night shows, and
+    /// the celestial's shadow on what's around it, such as its rings, falls where it can be seen
+    private static final double VIEW_ANGLE = Math.toRadians(55);
 
     /// How far above the light's plane the view is, as the tangent of the angle
     private static final double ELEVATION = 0.3;
@@ -94,9 +95,10 @@ public final class CelestialPortraits {
     /// to one side of a corner, so three of its faces show, unevenly
     private static final Vector3dc POSED_VIEW = new Vector3d(1.0, 0.75, 1.4);
 
-    /// Which way a posed celestial is lit from, in its own frame: from above and in front, so each face that shows is
-    /// lit differently, and none is in shadow
-    private static final Vector3dc POSED_LIGHT = new Vector3d(-0.3, 1.0, 0.8);
+    /// Which way a posed celestial is lit from, in its own frame: low, from in front and to the left as it's seen,
+    /// 55° round from where it's seen from, so the face on the right is in shade, and the celestial's shadow on what's
+    /// around it, such as its rings, falls back across them on the right, where it can be seen
+    private static final Vector3dc POSED_LIGHT = new Vector3d(-0.33, 0.45, 0.94);
 
     /// How far from a posed celestial its light is, in multiples of the camera's distance: far enough that it lights
     /// the celestial evenly
