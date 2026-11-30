@@ -687,7 +687,7 @@ public class SolarSystemScreen extends Screen {
             int reach = (int) Math.max(4, Math.min(halfSize, 4096));
             targets.add(new Target(ix - reach, iy - reach, ix + reach, iy + reach, entry.getKey().location()));
 
-            Component name = name(entry.getKey().location());
+            Component name = Celestial.name(entry.getKey().location());
             int labelWidth = font.width(name);
             labels.add(new Label(name, ix - labelWidth / 2, labelY, labelWidth, celestial.size(),
                     entry.getKey().location()));
@@ -715,10 +715,6 @@ public class SolarSystemScreen extends Screen {
         boolean overlaps(Label other, int height) {
             return x < other.x + other.width && other.x < x + width && y < other.y + height && other.y < y + height;
         }
-    }
-
-    private static Component name(ResourceLocation id) {
-        return Component.translatableWithFallback("celestial." + id.getNamespace() + "." + id.getPath(), id.toString());
     }
 
     private float aspect() {

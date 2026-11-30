@@ -12,6 +12,22 @@ configurations {
 group = project.maven_group
 version = project.mod_version
 
+// Machine-specific settings, kept out of version control. `zps_local` there, a path to a ZeroPointSystems checkout,
+// builds Genesis against that checkout's jar, built first, instead of the published ZPS
+def localProperties = new Properties()
+def localPropertiesFile = file('local.properties')
+if (localPropertiesFile.exists()) localPropertiesFile.withInputStream { localProperties.load(it) }
+def zpsLocal = localProperties.getProperty('zps_local')
+def zpsLocalDir = zpsLocal ? file(zpsLocal) : null
+def zpsLocalJar = null
+if (zpsLocalDir) {
+    def zpsProperties = new Properties()
+    new File(zpsLocalDir, 'gradle.properties').withInputStream { zpsProperties.load(it) }
+    zpsLocalJar = new File(zpsLocalDir,
+            "build/libs/${zpsProperties.getProperty('archives_name')}-${zpsProperties.getProperty('mod_version')}.jar")
+    logger.lifecycle("Building against the local ZPS at ${zpsLocalDir}")
+}
+
 base {
     archivesName = project.archives_name
 }
@@ -130,7 +146,11 @@ dependencies {
     }
     additionalRuntimeClasspath("org.joml:joml-primitives:1.10.0")
 
-    implementation("maven.modrinth:zps:${zps_version}")
+    if (zpsLocalJar) {
+        implementation(files(zpsLocalJar) { builtBy 'buildLocalZps' })
+    } else {
+        implementation("maven.modrinth:zps:${zps_version}")
+    }
     // ZPS requires it at runtime but no longer bundles it. Genesis only reaches it by reflection or registry id.
     // Not transitive: it bundles its own Architectury, and its other deps come from ZPS and KFF
     localRuntime("org.valkyrienskies.kelvin:kelvin-forge:${kelvin_version}") { transitive = false }
@@ -200,5 +220,16 @@ sourceSets {
     test {
         compileClasspath += sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
+// Builds the local ZPS's jar, when building against it (see zps_local). In a build of its own, as it's a mod project
+// of its own, with plugins and dependencies that needn't agree with this one's
+tasks.register('buildLocalZps', Exec) {
+    enabled = zpsLocalDir != null
+    if (zpsLocalDir) {
+        workingDir = zpsLocalDir
+        commandLine(new File(zpsLocalDir, System.getProperty('os.name').toLowerCase().contains('windows')
+                ? 'gradlew.bat' : 'gradlew').absolutePath, 'jar', '--quiet')
     }
 }

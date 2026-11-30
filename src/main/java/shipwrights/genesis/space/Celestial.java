@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import g_mungus.zps.gas.api.HeatSource;
 import net.minecraft.core.Registry;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
@@ -44,6 +45,11 @@ public record Celestial(
 
     public static final ResourceKey<Registry<Celestial>> REGISTRY_KEY
             = ResourceKey.createRegistryKey(GenesisMod.id("celestial"));
+
+    /// The name of the celestial {@code id}, translated where there's a translation for it
+    public static Component name(ResourceLocation id) {
+        return Component.translatableWithFallback("celestial." + id.getNamespace() + "." + id.getPath(), id.toString());
+    }
 
     @SubscribeEvent
     public static void registerDataPackRegistries(DataPackRegistryEvent.NewRegistry event) {

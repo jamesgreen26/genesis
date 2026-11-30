@@ -2,14 +2,12 @@ package shipwrights.genesis.space.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.Registry;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
-import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import shipwrights.genesis.space.Celestial;
+import shipwrights.genesis.space.SkyPosition;
 import shipwrights.genesis.space.VantagePoint;
 
 /// Where a celestial is drawn, relative to the camera and in the camera's world orientation.
@@ -43,23 +41,8 @@ public record CelestialPlacement(Vector3dc position, Quaterniondc rotation, doub
 
     public static CelestialPlacement of(CelestialRenderContext context) {
         Celestial toRender = context.toRender();
-        VantagePoint vantagePoint = context.vantagePoint();
-
-        Registry<Celestial> registry = context.celestials();
-        Vector3dc position = toRender.transformProvider().getPosition(registry, context.time());
-        Quaterniondc rotation = toRender.transformProvider().getRotation(registry, context.time());
-
-        double halfExtent = toRender.size() / 2;
-
-        // In space: celestials are at absolute positions, so subtract camera position
-        if (vantagePoint instanceof VantagePoint.InSpace) {
-            Vec3 cameraPos = context.cameraPosition();
-            return new CelestialPlacement(new Vector3d(position).sub(cameraPos.x, cameraPos.y, cameraPos.z), rotation, halfExtent);
-        }
-
-        // On a celestial: transform by the inverse of the vantage point
-        Quaterniond inverseVantageRot = new Quaterniond(vantagePoint.getRotation()).conjugate();
-        Vector3d relativePos = inverseVantageRot.transform(new Vector3d(position).sub(vantagePoint.getPosition()));
-        return new CelestialPlacement(relativePos, new Quaterniond(inverseVantageRot).mul(rotation), halfExtent);
+        SkyPosition sky = SkyPosition.of(context.celestials(), toRender, context.vantagePoint(), context.time(),
+                context.cameraPosition());
+        return new CelestialPlacement(sky.position(), sky.rotation(), toRender.size() / 2);
     }
 }

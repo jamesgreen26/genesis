@@ -15,6 +15,7 @@ public final class GenesisNetwork {
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
         registrar.playToClient(CelestialTravelPacket.TYPE, CelestialTravelPacket.STREAM_CODEC, CelestialTravelPacket::handle);
+        registrar.playToServer(ObservationCompletePacket.TYPE, ObservationCompletePacket.STREAM_CODEC, ObservationCompletePacket::handle);
     }
 
     public static void sendTo(ServerPlayer player, CustomPacketPayload packet) {
