@@ -1,9 +1,9 @@
 {
   "castsLight": true,
   "castsShadows": false,
-  "size": 11520,
+  "size": 9600,
   "mass": 8,
-  "surfaceTemperature": 250000,
+  "surfaceTemperature": 516796,
   "heatFalloff": 3.983,
   "transformProvider": {
     "type": "genesis:static",

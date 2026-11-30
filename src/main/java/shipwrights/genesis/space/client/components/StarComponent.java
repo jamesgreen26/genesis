@@ -38,6 +38,11 @@ public record StarComponent(
 ) implements CelestialVisualizer.Component {
     public static final ResourceLocation TYPE = GenesisMod.id("star");
 
+    /// How much bigger than its celestial's cube a star is drawn, as it looks smaller than other celestials its size:
+    /// its glow fades out towards the cube's edges, with no shading to show the cube's full extent. A star's celestial
+    /// is sized smaller to match, so it looks as big as its size says.
+    private static final float SCALE = 1.2f;
+
     private static ShaderInstance sunShader;
 
     @SubscribeEvent
@@ -65,7 +70,7 @@ public record StarComponent(
         Quaternionf rotation = new Quaternionf(placement.rotation());
         Vector3f position = new Vector3f((float) placement.position().x(), (float) placement.position().y(),
                 (float) placement.position().z());
-        float halfSize = (float) placement.halfExtent();
+        float halfSize = (float) placement.halfExtent() * SCALE;
 
         // The camera in the star's own rotated space
         Vector3f cameraPosition = rotation.conjugate(new Quaternionf()).transform(position.negate(new Vector3f()));

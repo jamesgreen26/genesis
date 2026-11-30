@@ -104,10 +104,6 @@ public final class CelestialPortraits {
     /// How much room is left around a posed celestial's cube, as a multiple of what it takes up
     private static final double POSED_FRAMING = 1.05;
 
-    /// How much bigger a posed celestial that gives light is drawn, as it looks smaller than others its size: its
-    /// faces are evenly bright, with no shading to show the cube's full extent
-    private static final double POSED_LIGHT_SOURCE_SCALE = 1.2;
-
     /// A portrait of {@code id}, {@code columns} by {@code rows} pixels, filling a display that size
     private record Key(ResourceLocation id, int columns, int rows) {}
 
@@ -282,8 +278,7 @@ public final class CelestialPortraits {
         Vector3d view = orientation.transform(new Vector3d(POSED_VIEW)).normalize();
         Vector3d up = orientation.transform(new Vector3d(0, 1, 0));
         double radius = celestial.size() / 2 * Math.sqrt(3);
-        double distance = radius / Math.sin(FOV / 2) * POSED_FRAMING
-                / (celestial.castsLight() ? POSED_LIGHT_SOURCE_SCALE : 1);
+        double distance = radius / Math.sin(FOV / 2) * POSED_FRAMING;
         Vec3 camera = new Vec3(centre.x() + view.x * distance, centre.y() + view.y * distance,
                 centre.z() + view.z * distance);
 
