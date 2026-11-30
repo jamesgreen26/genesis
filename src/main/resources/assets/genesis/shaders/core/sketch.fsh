@@ -1,7 +1,6 @@
 #version 150
 
-// The paper grain, wobble and dust are adapted from Clockwork's clockwork_blueprint_sketch.fsh, itself
-// adapted from Enderkinesis' strike_sketch.fsh (Apache-2.0); see META-INF/licenses/enderkinesis.txt.
+// A pencil-on-paper look, in the spirit of hlorenzi's "Hand-drawn Sketch Effect" (Shadertoy); no code is taken from it.
 
 // A celestial as drawn offscreen over black, and again over white. Where it's opaque the two are the same; where it's
 // see-through, as an atmosphere or a glow is, the white shows through the one more than the black does the other.
@@ -32,17 +31,29 @@ const float SEE_THROUGH_BOOST = 2.0;
 // what reaches them, such as rings, doesn't end in a hard line
 const float EDGE_FADE = 14.0;
 
-// How far the outline wanders, in pixels, as a hand drawing it would
-const float WOBBLE = 0.6;
+// How far, in pixels, the outline strays from where it's drawn, and over how many pixels it strays one way and back,
+// as an unsteady hand's line does
+const float WANDER = 0.7;
+const float WANDER_LENGTH = 18.0;
 
-// How much the paper's tooth and the rubbing of the pencil break up the colour, from 0 for not at all to 1
-const float GRAIN = 0.6;
+// How much the pencil's strokes and the paper's tooth thin the colour where they're lightest, from 0 for not at all to 1
+const float GRAIN = 0.35;
 
-// How much graphite dust smudges onto the page just around it, from 0 for none
-const float DUST = 1.0;
+// Which way the pencil's strokes run, and how long and how wide each is in pixels
+const vec2 STROKE_DIRECTION = vec2(0.8, 0.6);
+const float STROKE_LENGTH = 6.0;
+const float STROKE_WIDTH = 1.2;
 
-// What dust is drawn in: graphite
-const vec3 GRAPHITE = vec3(0.22, 0.23, 0.25);
+// How dark the graphite smudged onto the page around it gets at most, from 0 for none, and how far from it it reaches
+// in pixels
+const float DUST = 0.1;
+const float DUST_REACH = 3.0;
+const int DUST_SAMPLES = 8;
+
+// What the dust is: graphite
+const vec3 GRAPHITE = vec3(0.2, 0.2, 0.23);
+
+const float TAU = 6.2831853;
 
 // The celestial there, as it would be over nothing: its own colour, and how opaque it is. Over black it's its colour
 // times its opacity; over white, that plus the white let through.
@@ -80,23 +91,62 @@ vec3 nearestMapColor(vec3 color) {
     return nearest;
 }
 
-float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+// Chris Wellons' lowbias32 integer hash (public domain), which scrambles every bit of x into every bit of its result
+uint scramble(uint x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
 }
 
-// Smooth noise, for the patches the pencil's rubbed in more and less
-float paperNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-               mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+// A number between 0 and 1 that looks random, the same each time for the same cell and stream, and unrelated between
+// streams, so that each use of it can have its own
+float random(ivec2 cell, uint stream) {
+    uint h = scramble(uint(cell.x) ^ scramble(uint(cell.y) ^ scramble(stream)));
+    return float(h >> 8) / 16777216.0;
 }
 
-// Where to look in place of pixel p, wandering slowly, as a hand drawing it would
-vec2 wobble(vec2 p, float seed, float amount) {
-    vec2 drift = vec2(sin(p.y * 0.047 + seed) + sin(p.y * 0.113 + seed * 2.1) * 0.35,
-                      cos(p.x * 0.053 + seed * 1.7) + sin(p.x * 0.097 + seed) * 0.35);
-    return p + drift * amount;
+// Noise that changes smoothly from one whole p to the next, between 0 and 1
+float smoothNoise(vec2 p, uint stream) {
+    ivec2 cell = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec2 blend = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float below = mix(random(cell, stream), random(cell + ivec2(1, 0), stream), blend.x);
+    float above = mix(random(cell + ivec2(0, 1), stream), random(cell + ivec2(1, 1), stream), blend.x);
+    return mix(below, above, blend.y);
+}
+
+// Where to look in place of pixel, strayed a little, as an unsteady hand's line does
+vec2 wander(vec2 pixel) {
+    vec2 p = pixel / WANDER_LENGTH;
+    return pixel + (vec2(smoothNoise(p, 1u), smoothNoise(p, 2u)) * 2.0 - 1.0) * WANDER;
+}
+
+// How thickly the pencil's laid down at pixel, between 0 and 1: in strokes, all running the same way, pressed on harder
+// in some patches than others, over paper whose tooth catches more of it in some places than others
+float pencil(vec2 pixel) {
+    vec2 across = vec2(-STROKE_DIRECTION.y, STROKE_DIRECTION.x);
+    vec2 strokeSpace = vec2(dot(pixel, STROKE_DIRECTION) / STROKE_LENGTH, dot(pixel, across) / STROKE_WIDTH);
+    float stroke = smoothNoise(strokeSpace, 3u);
+    float pressure = smoothNoise(pixel / 11.0, 4u);
+    float tooth = random(ivec2(pixel), 5u);
+    return 0.2 * stroke + 0.45 * pressure + 0.35 * tooth;
+}
+
+// How much of the page around pixel the celestial covers, for the graphite smudged off it: from a ring of places around
+// it, turned at random from one pixel to the next so that the dust comes out speckled rather than in a pattern
+float nearby(vec2 pixel, vec2 size) {
+    ivec2 cell = ivec2(pixel);
+    float turn = random(cell, 6u) * TAU;
+    float covered = 0.0;
+    for (int i = 0; i < DUST_SAMPLES; i++) {
+        float angle = turn + float(i) * TAU / float(DUST_SAMPLES);
+        float reach = DUST_REACH * (0.4 + 0.6 * random(cell, uint(7 + i)));
+        covered += matte((pixel + 0.5 + vec2(cos(angle), sin(angle)) * reach) / size).a;
+    }
+    return covered / float(DUST_SAMPLES);
 }
 
 // The celestial over the whole of the sketch's pixel at pixel: the average of the drawing's texels it covers, so
@@ -129,19 +179,12 @@ void main() {
         fragColor = vec4(0.0);
         return;
     }
-    vec4 covered = coverage(wobble(pixel, 5.0, WOBBLE));
+    vec4 covered = coverage(wander(pixel));
+    float laid = pencil(pixel);
 
-    // How much of the area around it the celestial covers, for the dust smudged off it onto the page
-    float around = 0.0;
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            around += matte((pixel + 0.5 + vec2(x, y) * 2.2) / size).a;
-        }
-    }
-    around /= 9.0;
-    float tooth = 0.66 + 0.34 * hash(pixel);
-    float rubbed = 0.78 + 0.22 * paperNoise(pixel / vec2(8.0, 3.0));
-    float dust = around * around * (1.0 - covered.a) * 0.09 * rubbed * tooth * DUST;
+    // Graphite smudged onto the bare page just around it, more the more of it there is nearby
+    float around = nearby(pixel, size);
+    float dust = around * around * (1.0 - covered.a) * DUST * (0.4 + 0.6 * laid);
 
     if (covered.a < 0.03) {
         fragColor = dust > 0.004 ? vec4(GRAPHITE, dust) * ColorModulator : vec4(0.0);
@@ -152,7 +195,7 @@ void main() {
     vec3 exposed = clamp(covered.rgb * EXPOSURE, 0.0, 1.0);
     vec3 mapped = nearestMapColor(exposed + (bayer(pixel) - 0.5) * DITHER_SPREAD);
 
-    // Broken up by the paper's tooth and how the pencil's rubbed in
-    float alpha = covered.a * mix(1.0, tooth * rubbed, GRAIN);
+    // Thinned where the pencil's laid down lightly
+    float alpha = covered.a * (1.0 - GRAIN * (1.0 - laid));
     fragColor = vec4(mapped, max(alpha, dust)) * ColorModulator;
 }
