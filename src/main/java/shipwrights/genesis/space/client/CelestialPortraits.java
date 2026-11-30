@@ -73,9 +73,6 @@ public final class CelestialPortraits {
     /// How long a portrait's loop takes, in milliseconds: one whole turn of the celestial
     private static final long LOOP_MILLIS = 4000;
 
-    /// Cells darker than this in every channel are left empty, for the display to show through
-    private static final int EMPTY_THRESHOLD = 10;
-
     /// The field of view the celestial's drawn through
     private static final double FOV = Math.toRadians(30);
 
@@ -210,7 +207,6 @@ public final class CelestialPortraits {
                 r /= samples;
                 g /= samples;
                 b /= samples;
-                if (Math.max(r, Math.max(g, b)) < EMPTY_THRESHOLD) continue;
                 chars.add(new TextVisualizers.VisualChar(' ', ' ', r << 16 | g << 8 | b, true));
                 cells.add(new TextVisualizer.Cell(key.left() + column, key.top() + row));
             }
