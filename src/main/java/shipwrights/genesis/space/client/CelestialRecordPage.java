@@ -23,6 +23,10 @@ public final class CelestialRecordPage {
     /// How many GUI pixels across the celestial's drawn in the sketch, leaving room around it for its rings and such
     private static final int CELESTIAL_SIZE = 96;
 
+    /// How much wider the sketch is than the celestial's framed in, which {@linkplain CelestialPortraits portraits}
+    /// share, so a celestial's framed alike in both
+    static final double ROOM = (double) PAGE_WIDTH / CELESTIAL_SIZE;
+
     /// How far down from the top of the book the sketch starts: a little above the page's text, as its edges fade out
     private static final int SKETCH_TOP = 28;
 

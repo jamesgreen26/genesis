@@ -169,8 +169,10 @@ public final class CelestialSketches {
                 new TextureTarget(resolution, resolution, true, Minecraft.ON_OSX));
         try {
             double room = (double) key.resolution() / key.celestialSize();
-            CelestialPortraits.renderPosed(drawing.overBlack(), 0f, key.id(), celestial, visualizer, celestials, time, room);
-            CelestialPortraits.renderPosed(drawing.overWhite(), 1f, key.id(), celestial, visualizer, celestials, time, room);
+            CelestialPortraits.renderPosed(drawing.overBlack(), 0f, key.id(), celestial, visualizer, celestials, time, room,
+                    0);
+            CelestialPortraits.renderPosed(drawing.overWhite(), 1f, key.id(), celestial, visualizer, celestials, time, room,
+                    0);
         } finally {
             minecraft.getMainRenderTarget().bindWrite(true);
         }
