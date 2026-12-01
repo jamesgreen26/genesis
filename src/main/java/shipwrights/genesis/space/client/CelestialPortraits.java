@@ -33,7 +33,6 @@ import org.joml.Quaterniondc;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
-import org.joml.primitives.AABBdc;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL32;
 import shipwrights.genesis.GenesisMod;
@@ -50,10 +49,10 @@ import java.util.Map;
 import java.util.Set;
 
 /// Pixel portraits of celestials, for text displays to show {@linkplain shipwrights.genesis.space.CelestialRecords
-/// records} of them: each celestial drawn offscreen as it was when first asked for, lit from the side by whatever
-/// lights it, and boiled down to a display's worth of pixels, the celestial in the middle and the space around it
-/// filling the rest. Each portrait is a loop of {@link #FRAMES} frames of the
-/// celestial turning on a turntable under that light, once every {@link #LOOP_MILLIS}.
+/// records} of them: each celestial drawn offscreen as it was when first asked for, {@linkplain #renderPosed posed}
+/// and framed as books {@linkplain CelestialSketches sketch} it, and boiled down to a display's worth of pixels, the
+/// celestial in the middle and the space around it filling the rest. Each portrait is a loop of {@link #FRAMES} frames
+/// of the celestial turning on a turntable, the view and light staying put, once every {@link #LOOP_MILLIS}.
 ///
 /// Portraits are asked for while displays are being drawn, in the middle of drawing the level, so their frames are
 /// drawn at the start of following frames, a few at a time, and kept until the resources or the world change. Until
@@ -75,16 +74,6 @@ public final class CelestialPortraits {
 
     /// The field of view the celestial's drawn through
     private static final double FOV = Math.toRadians(30);
-
-    /// How much room is left around the celestial, as a multiple of what it takes up
-    private static final double FRAMING = 1.1;
-
-    /// How far round from the light the view is: well round to the side, so the line between day and night shows, and
-    /// the celestial's shadow on what's around it, such as its rings, falls where it can be seen
-    private static final double VIEW_ANGLE = Math.toRadians(55);
-
-    /// How far above the light's plane the view is, as the tangent of the angle
-    private static final double ELEVATION = 0.3;
 
     /// Which way a {@linkplain #renderPosed posed} celestial is seen from, in its own frame: from above, and a little
     /// to one side of a corner, so three of its faces show, unevenly
@@ -222,15 +211,16 @@ public final class CelestialPortraits {
         return new TextVisualizers.Placed(Arrays.asList(chars), cells);
     }
 
-    /// The celestial drawn offscreen and read back, top row first, turned {@code turn} radians about its own axis from
-    /// how it really is (see {@link #render})
+    /// The celestial drawn offscreen and read back, top row first, {@linkplain #renderPosed posed} as in a book but
+    /// turned {@code turn} radians about its own axis
     private static NativeImage draw(Minecraft minecraft, Key key, Celestial celestial, CelestialVisualizer visualizer,
                                     Registry<Celestial> realCelestials, Time time, double turn) {
         int width = key.columns() * SUPERSAMPLING, height = key.rows() * SUPERSAMPLING;
         TextureTarget target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
         NativeImage image = new NativeImage(width, height, false);
         try {
-            render(target, 0f, key.id(), celestial, visualizer, realCelestials, time, turn);
+            renderPosed(target, 0f, key.id(), celestial, visualizer, realCelestials, time, CelestialRecordPage.ROOM,
+                    turn);
             RenderSystem.bindTexture(target.getColorTextureId());
             image.downloadTexture(0, false);
             // Read bottom row first, as OpenGL keeps them
@@ -243,37 +233,18 @@ public final class CelestialPortraits {
     }
 
     /// Draws the celestial {@code id} into {@code target}, cleared first to the grey {@code background}, from 0 for
-    /// black to 1 for white, lit from the side by whatever lights it, turned {@code turn} radians about its own axis from how it really is. Seen from the same
-    /// place, the same way up, however it's turned: with its axis upright, so it turns in place rather than wobbling
-    /// about. Leaves {@code target} bound for drawing to.
-    static void render(TextureTarget target, float background, ResourceLocation id, Celestial celestial,
-                       CelestialVisualizer visualizer, Registry<Celestial> realCelestials, Time time, double turn) {
-        // Its own +Y, which it's turned about
-        Vector3d axis = celestial.transformProvider().getRotation(realCelestials, time)
-                .transform(new Vector3d(0, 1, 0));
-        Registry<Celestial> celestials = turned(realCelestials, id, celestial, turn);
-        celestial = celestials.get(id);
-
-        Vector3dc centre = celestial.transformProvider().getPosition(celestials, time);
-        double distance = extent(celestial, visualizer) / Math.sin(FOV / 2) * FRAMING;
-        Vector3d offset = new Quaterniond().rotateAxis(VIEW_ANGLE, axis)
-                .transform(towardsLight(celestial, celestials, time, centre, axis));
-        offset.fma(ELEVATION, axis).normalize(distance);
-        Vec3 camera = new Vec3(centre.x() + offset.x, centre.y() + offset.y, centre.z() + offset.z);
-
-        draw(target, background, id, visualizer, celestials, time, camera, offset.negate(), axis, distance, FOV);
-    }
-
-    /// Draws the celestial {@code id} into {@code target} as {@link #render} does, but posed as every celestial is
-    /// in a book: seen from the same way round in its own frame, {@link #POSED_VIEW}, the same way up, from as far as
+    /// black to 1 for white, posed as every celestial is in a book: seen from the same way round in its own frame, {@link #POSED_VIEW}, the same way up, from as far as
     /// fits its cube, and so its surface, in the view, whatever's around it; and lit from the same way, {@link
     /// #POSED_LIGHT}. It's drawn in a scene of its own, with nothing in it but the celestial and, unless it gives
-    /// light itself, the nearest that does, moved to light it from there.
+    /// light itself, the nearest that does, moved to light it from there. Leaves {@code target} bound for drawing to.
     ///
     /// @param room how much wider the view is than the celestial's framed in, so there's room around it for what's
     ///             around it, such as rings
+    /// @param turn how far, in radians, the celestial's turned about its own axis from that pose, the view and light
+    ///             staying where they are, so it turns in place
     static void renderPosed(TextureTarget target, float background, ResourceLocation id, Celestial celestial,
-                            CelestialVisualizer visualizer, Registry<Celestial> realCelestials, Time time, double room) {
+                            CelestialVisualizer visualizer, Registry<Celestial> realCelestials, Time time, double room,
+                            double turn) {
         Vector3dc centre = celestial.transformProvider().getPosition(realCelestials, time);
         Quaterniondc orientation = celestial.transformProvider().getRotation(realCelestials, time);
         Vector3d view = orientation.transform(new Vector3d(POSED_VIEW)).normalize();
@@ -284,8 +255,8 @@ public final class CelestialPortraits {
                 centre.z() + view.z * distance);
 
         MappedRegistry<Celestial> scene = new MappedRegistry<>(Celestial.REGISTRY_KEY, Lifecycle.stable());
-        scene.register(ResourceKey.create(Celestial.REGISTRY_KEY, id), placed(celestial, centre, orientation),
-                Lifecycle.stable());
+        scene.register(ResourceKey.create(Celestial.REGISTRY_KEY, id),
+                placed(celestial, centre, new Quaterniond(orientation).rotateY(turn)), Lifecycle.stable());
         if (!celestial.castsLight()) {
             Map.Entry<ResourceKey<Celestial>, Celestial> light = nearestLight(celestial, realCelestials, time, centre);
             if (light != null) {
@@ -392,78 +363,5 @@ public final class CelestialPortraits {
             RenderSystem.disableBlend();
             RenderSystem.setShaderColor(1, 1, 1, 1);
         }
-    }
-
-    /// {@code celestials}, but with the one called {@code id} turned {@code turn} radians about its own axis: where it
-    /// is, and so where everything placed relative to it is, stays the same
-    private static Registry<Celestial> turned(Registry<Celestial> celestials, ResourceLocation id, Celestial celestial,
-                                              double turn) {
-        Celestial.TransformProvider real = celestial.transformProvider();
-        Celestial.TransformProvider turning = new Celestial.TransformProvider() {
-            @Override
-            public Vector3dc getPosition(Registry<Celestial> registry, Time time) {
-                return real.getPosition(registry, time);
-            }
-
-            @Override
-            public Quaterniondc getRotation(Registry<Celestial> registry, Time time) {
-                return new Quaterniond(real.getRotation(registry, time)).rotateY(turn);
-            }
-
-            @Override
-            public ResourceLocation getType() {
-                return real.getType();
-            }
-        };
-
-        MappedRegistry<Celestial> registry = new MappedRegistry<>(Celestial.REGISTRY_KEY, Lifecycle.stable());
-        for (Map.Entry<ResourceKey<Celestial>, Celestial> entry : celestials.entrySet()) {
-            Celestial each = entry.getKey().location().equals(id)
-                    ? new Celestial(celestial.castsLight(), celestial.castsShadows(), celestial.size(),
-                            celestial.surfaceTemperature(), celestial.heatFalloff(), turning)
-                    : entry.getValue();
-            registry.register(entry.getKey(), each, Lifecycle.stable());
-        }
-        return registry.freeze();
-    }
-
-    /// How far out from its centre the celestial's drawn: the corners of its cube, or further for what's drawn around
-    /// it, such as an atmosphere
-    private static double extent(Celestial celestial, CelestialVisualizer visualizer) {
-        double extent = celestial.size() / 2 * Math.sqrt(3);
-        for (CelestialVisualizer.Component component : visualizer.components()) {
-            AABBdc bounds = component.bounds(celestial).orElse(null);
-            if (bounds == null) continue;
-            double x = Math.max(Math.abs(bounds.minX()), Math.abs(bounds.maxX()));
-            double y = Math.max(Math.abs(bounds.minY()), Math.abs(bounds.maxY()));
-            double z = Math.max(Math.abs(bounds.minZ()), Math.abs(bounds.maxZ()));
-            extent = Math.max(extent, Math.sqrt(x * x + y * y + z * z));
-        }
-        return extent;
-    }
-
-    /// The direction from {@code centre} to the nearest other celestial that gives light, flattened onto the plane at
-    /// right angles to {@code axis}, so the view can be from its lit side; any direction in that plane if there's none,
-    /// as for a star
-    private static Vector3d towardsLight(Celestial celestial, Registry<Celestial> celestials, Time time, Vector3dc centre,
-                                         Vector3dc axis) {
-        Vector3d nearest = null;
-        double nearestDistance = Double.MAX_VALUE;
-        for (Celestial other : celestials) {
-            if (other == celestial || !other.castsLight()) continue;
-            Vector3d direction = new Vector3d(other.transformProvider().getPosition(celestials, time)).sub(centre);
-            double distance = direction.length();
-            if (distance > 0 && distance < nearestDistance) {
-                nearest = direction.div(distance);
-                nearestDistance = distance;
-            }
-        }
-        if (nearest != null) {
-            nearest.fma(-nearest.dot(axis), axis);
-            if (nearest.lengthSquared() > 1e-6) return nearest.normalize();
-        }
-        // Whichever of +Z and +X is further from the axis, flattened
-        Vector3d any = Math.abs(axis.z()) < Math.abs(axis.x()) ? new Vector3d(0, 0, 1) : new Vector3d(1, 0, 0);
-        return any.fma(-any.dot(axis), axis).normalize();
     }
 }
