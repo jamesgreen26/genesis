@@ -4,6 +4,7 @@
   "size": 9600,
   "surfaceTemperature": 516796,
   "heatFalloff": 3.983,
+  "spaceGravity": 12.5,
   "transformProvider": {
     "type": "genesis:static",
     "position": [0.0, 0.0, 0.0],

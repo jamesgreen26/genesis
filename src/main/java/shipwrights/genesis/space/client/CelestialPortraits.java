@@ -291,7 +291,7 @@ public final class CelestialPortraits {
             }
         };
         return new Celestial(celestial.castsLight(), celestial.castsShadows(), celestial.size(),
-                celestial.surfaceTemperature(), celestial.heatFalloff(), still);
+                celestial.surfaceTemperature(), celestial.heatFalloff(), celestial.spaceGravity(), still);
     }
 
     /// The nearest celestial to {@code centre} that gives light, other than {@code celestial}, if there's any

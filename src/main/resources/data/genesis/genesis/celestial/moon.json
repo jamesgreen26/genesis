@@ -2,6 +2,7 @@
   "castsLight": false,
   "castsShadows": true,
   "size": 232,
+  "spaceGravity": 0.25,
   "transformProvider": {
     "type": "genesis:orbiting",
     "parent": "minecraft:overworld",
