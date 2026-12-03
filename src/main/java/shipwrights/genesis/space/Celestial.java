@@ -26,6 +26,9 @@ import java.util.Map;
 ///                           (see {@link StarHeat}); 0 if it gives off no heat
 /// @param heatFalloff how steeply its heat drops with distance: the temperature it gives is in proportion to
 ///                    `(radius / distance)^heatFalloff`. 0.5 is what radiation alone gives
+/// @param spaceGravity how strongly it pulls ships in space towards it: the acceleration at its surface, as a multiple
+///                     of the overworld's gravity, falling off with the square of the distance from its centre beyond
+///                     that. 0 if it pulls nothing
 @Mod.EventBusSubscriber(modid = GenesisMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public record Celestial(
         boolean castsLight,
@@ -33,12 +36,13 @@ public record Celestial(
         double size,
         double surfaceTemperature,
         double heatFalloff,
+        double spaceGravity,
         TransformProvider transformProvider
 ) {
-    /// A celestial whose heat, if it has any, falls off radiatively
+    /// A celestial whose heat, if it has any, falls off radiatively, and that pulls nothing in space
     public Celestial(boolean castsLight, boolean castsShadows, double size, double surfaceTemperature,
                      TransformProvider transformProvider) {
-        this(castsLight, castsShadows, size, surfaceTemperature, HeatSource.RADIATIVE, transformProvider);
+        this(castsLight, castsShadows, size, surfaceTemperature, HeatSource.RADIATIVE, 0, transformProvider);
     }
 
     public static final ResourceKey<Registry<Celestial>> REGISTRY_KEY
@@ -80,6 +84,7 @@ public record Celestial(
                 MoreCodecs.doubleRange(Schema.Range.atLeast(0)).fieldOf("size").forGetter(Celestial::size),
                 MoreCodecs.strictOptionalField(Codec.DOUBLE, "surfaceTemperature", 0.0).forGetter(Celestial::surfaceTemperature),
                 MoreCodecs.strictOptionalField(MoreCodecs.doubleRange(Schema.Range.above(0)), "heatFalloff", HeatSource.RADIATIVE).forGetter(Celestial::heatFalloff),
+                MoreCodecs.strictOptionalField(MoreCodecs.doubleRange(Schema.Range.atLeast(0)), "spaceGravity", 0.0).forGetter(Celestial::spaceGravity),
                 TransformProvider.DISPATCH_CODEC.fieldOf("transformProvider").forGetter(Celestial::transformProvider)
         ).apply(instance, Celestial::new)
     );

@@ -2,6 +2,7 @@
   "castsLight": false,
   "castsShadows": true,
   "size": 768,
+  "spaceGravity": 1,
   "transformProvider": {
     "type": "genesis:orbiting",
     "parent": "genesis:sun",
