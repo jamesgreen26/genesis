@@ -85,8 +85,11 @@ public final class CelestialSketches {
 
         @SubscribeEvent
         public static void registerShaders(RegisterShadersEvent event) throws IOException {
-            event.registerShader(new ShaderInstance(event.getResourceProvider(), GenesisMod.id("sketch"),
-                    DefaultVertexFormat.POSITION_TEX), loaded -> shader = loaded);
+            // Leaves the page's own alpha alone
+            event.registerShader(new BlendedShaderInstance(event.getResourceProvider(), GenesisMod.id("sketch"),
+                    DefaultVertexFormat.POSITION_TEX, () -> RenderSystem.blendFuncSeparate(
+                    GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                    GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE)), loaded -> shader = loaded);
         }
 
         @SubscribeEvent(priority = EventPriority.LOW)
@@ -108,8 +111,6 @@ public final class CelestialSketches {
         guiGraphics.flush();
 
         RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
         RenderSystem.setShaderTexture(0, sketch.overBlack().getColorTextureId());
         RenderSystem.setShaderTexture(1, sketch.overWhite().getColorTextureId());
         RenderSystem.setShaderTexture(2, mapPalette());

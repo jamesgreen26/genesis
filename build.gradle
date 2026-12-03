@@ -153,7 +153,7 @@ dependencies {
     testImplementation("org.joml:joml-primitives:1.10.0")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.0")
 
-    modImplementation("maven.modrinth:zps:1.20.1-2.7.0")
+    modImplementation("maven.modrinth:zps:1.20.1-2.7.1")
     // ZPS requires it at runtime but no longer bundles it. Genesis only reaches it by reflection or registry id.
     // Not transitive: it bundles its own Architectury, and its other deps come from ZPS and KFF
     modRuntimeOnly("org.valkyrienskies.kelvin:kelvin-forge:1.20.1-0.5.2+07b1d96c76") { transitive = false }
