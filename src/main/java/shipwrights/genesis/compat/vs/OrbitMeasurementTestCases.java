@@ -178,8 +178,14 @@ final class OrbitMeasurementTestCases {
         class Driver implements Runnable {
             String failure;
             boolean stalled;
+            long nextGameTick;
 
             public void run() {
+                if (trials.get(0).mode == Mode.LIVE || trials.get(0).mode == Mode.DYNAMICS) {
+                    long now = System.nanoTime();
+                    for (long left; (left = nextGameTick - System.nanoTime()) > 0;) LockSupport.parkNanos(left);
+                    nextGameTick = Math.max(now, nextGameTick) + 1_000_000_000L / 20;
+                }
                 if (probes.size() < trials.size() && (probes.isEmpty() || probes.get(probes.size() - 1).warm > 0))
                     probes.add(new Probe(space, trials.get(probes.size())));
                 for (Probe probe : probes) {

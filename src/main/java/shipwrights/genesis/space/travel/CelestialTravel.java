@@ -114,8 +114,11 @@ public final class CelestialTravel {
 
     /// The celestials in {@code space} that can be arrived at, having dimensions of their own, as they are now
     public static List<Destination> destinations(ServerLevel space) {
+        return destinations(space, Time.get(space));
+    }
+
+    public static List<Destination> destinations(ServerLevel space, Time time) {
         Registry<Celestial> celestials = space.registryAccess().registryOrThrow(Celestial.REGISTRY_KEY);
-        Time time = Time.get(space);
 
         List<Destination> destinations = new ArrayList<>();
         for (var entry : celestials.entrySet()) {
@@ -322,7 +325,7 @@ public final class CelestialTravel {
 
     /// Where a celestial is in space, and how it's turned
     public record Placement(Vector3dc position, Quaterniondc rotation, OBB obb) {
-        static Placement of(Celestial celestial, Registry<Celestial> celestials, Time time) {
+        public static Placement of(Celestial celestial, Registry<Celestial> celestials, Time time) {
             Vector3dc position = celestial.transformProvider().getPosition(celestials, time);
             Quaterniondc rotation = celestial.transformProvider().getRotation(celestials, time);
             return new Placement(position, rotation, OBB.createCube(celestial.size(), rotation, position));

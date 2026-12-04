@@ -16,6 +16,26 @@ class OrbitalSystemTest {
     private static final OptionalDouble AUTO = OptionalDouble.empty();
 
     @Test
+    void activeFaceApproachPassesThroughCornerShell() {
+        double radius = 384;
+        double diagonal = Math.sqrt(3 * radius * radius);
+        var full = OrbitalSystem.builder().root("planet", 1e6, diagonal + 1, OptionalDouble.of(8000))
+                .withArrivalRadius("planet", diagonal + 32).build();
+        var active = full.activeTravel(32);
+        assertEquals(radius, active.body("planet").minimumRadius(), Math.ulp(radius));
+        assertFalse(active.body("planet").arrivalRadius().isPresent());
+        assertEquals(diagonal + 1, full.body("planet").minimumRadius());
+        var motion = CelestialMotion.stationary(new Vector3d());
+        var start = new StateVector(new Vector3d(420, 0, 0), new Vector3d(-20, 0, 0));
+        var orbit = new ActiveOrbit("planet");
+        var kick = orbit.stepPatched(start, active, motion, Epoch.at(0), 400, 0.05, 0.5);
+        assertTrue(kick.x() < 0);
+        assertTrue(orbit.globalReference().position().x() < 420);
+        var star = OrbitalSystem.builder().root("star", 1e6, diagonal + 1, OptionalDouble.of(8000)).build();
+        assertEquals(diagonal + 1, star.activeTravel(32).body("star").minimumRadius());
+    }
+
+    @Test
     void derivesGravityClearanceAndNestedRootReach() {
         OrbitalSystem system = OrbitalSystem.builder()
                 .body("marker", "planet", 0, 1, 0, 40_000, 0.25, AUTO)

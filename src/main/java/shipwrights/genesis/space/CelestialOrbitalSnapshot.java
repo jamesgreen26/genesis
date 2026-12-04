@@ -331,6 +331,11 @@ public final class CelestialOrbitalSnapshot implements CelestialMotion {
         return value >= 0 ? value : UNKNOWN;
     }
 
+    public static Time time(Epoch epoch) {
+        var ticks = TickTime.of(epoch);
+        return new Time(ticks.ticks, Math.min((float) ticks.partial, Math.nextDown(1f)));
+    }
+
     private record TickTime(long ticks, double partial) {
         private static final Epoch FIRST = Epoch.ofTicks(Long.MIN_VALUE);
         private static final Epoch END = Epoch.ofTicks(Long.MAX_VALUE).plus(0.05);

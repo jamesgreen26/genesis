@@ -40,7 +40,10 @@ legacyForge {
         }
         gameTestServer {
             type = "gameTestServer"
-            if (project.hasProperty('orbitalLagGameTest')) {
+            if (project.hasProperty('orbitalTravelGameTest')) {
+                gameDirectory = layout.buildDirectory.dir('orbital-travel-gametest')
+                systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_travel'
+            } else if (project.hasProperty('orbitalLagGameTest')) {
                 gameDirectory = layout.buildDirectory.dir('orbital-lag-gametest')
                 systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_lag'
             } else if (project.hasProperty('orbitalGravityGameTest')) {
@@ -216,19 +219,23 @@ sourceSets {
         runtimeClasspath += sourceSets.main.runtimeClasspath
     }
 }
-if (project.hasProperty('orbitalGravityGameTest') || project.hasProperty('orbitalMeasurementGameTest') || project.hasProperty('orbitalLagGameTest') || project.hasProperty('orbitalSafetyGameTest')) {
+if (project.hasProperty('orbitalTravelGameTest') || project.hasProperty('orbitalGravityGameTest') || project.hasProperty('orbitalMeasurementGameTest') || project.hasProperty('orbitalLagGameTest') || project.hasProperty('orbitalSafetyGameTest')) {
+    def travel = project.hasProperty('orbitalTravelGameTest')
     def safety = project.hasProperty('orbitalSafetyGameTest')
     def lag = project.hasProperty('orbitalLagGameTest')
     def live = project.hasProperty('orbitalGravityGameTest')
-    def namespace = safety ? 'genesis_orbit_safety' : lag ? 'genesis_orbit_lag' : live ? 'genesis_orbit_test' : 'genesis_orbit_measurements'
+    def namespace = travel ? 'genesis_orbit_travel' : safety ? 'genesis_orbit_safety' : lag ? 'genesis_orbit_lag' : live ? 'genesis_orbit_test' : 'genesis_orbit_measurements'
     def prepareFixture = tasks.register('prepareOrbitalGravityFixture', Copy) {
-        if (live || lag) from 'src/gameTest/orbitalMode'
+        if (travel) {
+            from('src/gameTest/orbitalMode') { exclude 'world/datapacks/orbital_fixture/data/**' }
+            from 'src/gameTest/orbitalTravel'
+        } else if (live || lag) from 'src/gameTest/orbitalMode'
         else from('src/gameTest/orbitalMode') { include 'world/datapacks/orbital_fixture/pack.mcmeta' }
         from('src/main/resources/data/genesis/structures') {
             include 'celestialtravelgametests.emptyplatform.nbt'
             into "world/datapacks/orbital_fixture/data/${namespace}/structures"
         }
-        into layout.buildDirectory.dir(safety ? 'orbital-safety-gametest' : lag ? 'orbital-lag-gametest' : live ? 'orbital-gametest' : 'orbit-measurement-gametest')
+        into layout.buildDirectory.dir(travel ? 'orbital-travel-gametest' : safety ? 'orbital-safety-gametest' : lag ? 'orbital-lag-gametest' : live ? 'orbital-gametest' : 'orbit-measurement-gametest')
     }
     tasks.named('runGameTestServer') { dependsOn prepareFixture }
 }

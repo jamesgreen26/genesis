@@ -44,12 +44,12 @@ final class DynamicsTrial {
     private volatile StateVector latestRaw;
     private volatile boolean stalling;
     private int stalledSteps;
-    private long nextGameTick;
     private StateVector lagOracle;
     private boolean sawHandoff, sawRejection, sawReseed;
     private int transitions;
     private String lastFrame;
     private StateVector independentOrbit;
+    private Epoch expectedClockEnd;
     private long firstSequence;
     private final ArrayDeque<StateVector> rawHistory = new ArrayDeque<>();
     private StateVector lastRaw;
@@ -108,18 +108,12 @@ final class DynamicsTrial {
             requested++;
             level.getServer().overworld().setDayTime(day + (requested == 1 ? 20 : -40));
         }
-        if (name.equals("laggedClock")) {
-            long now = System.nanoTime();
-            for (long left; (left = nextGameTick - System.nanoTime()) > 0;) LockSupport.parkNanos(left);
-            nextGameTick = Math.max(now, nextGameTick) + 50_000_000L;
-        }
         if (name.equals("laggedClock") && elapsed > 1 && requested == 0) {
             requested++;
             stalling = true;
             long end = System.nanoTime() + 350_000_000L;
             for (long left; (left = end - System.nanoTime()) > 0;) LockSupport.parkNanos(left);
             stalling = false;
-            nextGameTick = System.nanoTime() + 50_000_000L;
         }
     }
 
@@ -208,16 +202,28 @@ final class DynamicsTrial {
             lagOracle = new StateVector(independent.position().add(clocked.position(PLANET, sample.start().plus(dt)), new Vector3d()),
                     independent.velocity().add(clocked.velocity(PLANET, sample.start().plus(dt)), new Vector3d()));
         } else if (name.equals("movingPlanet") || name.equals("daylightFrozen")) {
-            if (independentOrbit == null) independentOrbit = initial;
-            var t = start.plus(integrated);
-            double phase = (name.equals("daylightFrozen") ? Epoch.ofTicks(frozenDay) : t).approximate() / 16;
-            var centre = new Vector3d(4000000 + 128 * Math.cos(phase), 0, 128 * Math.sin(phase));
-            var centreV = name.equals("daylightFrozen") ? new Vector3d() : new Vector3d(-8 * Math.sin(phase), 0, 8 * Math.cos(phase));
-            var expected = new StateVector(independentOrbit.position().add(centre, new Vector3d()),
-                    independentOrbit.velocity().add(centreV, new Vector3d()));
-            error = expected.position().distance(p);
-            speedError = expected.velocity().distance(v);
-            independentOrbit = integrate(independentOrbit, 6400, dt);
+            boolean frozen = name.equals("daylightFrozen");
+            if (frozen && sample.rate() != 0) return "Nonzero frozen clock rate";
+            Epoch base = Epoch.ofTicks(sample.day());
+            if (!frozen && expectedClockEnd != null) {
+                double offset = Math.max(-OrbitalClock.MAX_LAG, Math.min(OrbitalClock.MAX_LEAD, expectedClockEnd.since(base)));
+                var expectedStart = base.plus(offset);
+                double span = Math.min(dt, OrbitalClock.MAX_LEAD - offset);
+                if (Math.abs(sample.start().since(expectedStart)) > 16 * Math.ulp(dt)
+                        || Math.abs(sample.rate() - span / dt) > 16 * Math.ulp(1.0)) return "Incorrect bounded clock progress";
+                expectedClockEnd = expectedStart.plus(span);
+            } else expectedClockEnd = sample.start().plus(sample.rate() * dt);
+            if (independentOrbit == null) independentOrbit = new StateVector(p, v);
+            error = independentOrbit.position().distance(p);
+            speedError = independentOrbit.velocity().distance(v);
+            double phase = (frozen ? Epoch.ofTicks(frozenDay) : sample.start()).approximate() / 16;
+            double rate = frozen ? 0 : sample.rate();
+            var relative = new StateVector(independentOrbit.position().sub(centre(phase), new Vector3d()),
+                    independentOrbit.velocity().sub(centreVelocity(phase, rate), new Vector3d()));
+            var advanced = integrate(relative, 6400, dt);
+            double nextPhase = phase + rate * dt / 16;
+            independentOrbit = new StateVector(advanced.position().add(centre(nextPhase), new Vector3d()),
+                    advanced.velocity().add(centreVelocity(nextPhase, rate), new Vector3d()));
         } else {
             var arc = PatchedConicPropagator.advance(snapshot.system(), motion, Optional.of(frame), initial, start, start.plus(integrated), 4096);
             if (arc.status() != PatchedConicPropagator.Status.COMPLETE) throw new IllegalStateException("Trial oracle: " + arc.status());
@@ -269,6 +275,14 @@ final class DynamicsTrial {
         if ((name.equals("planetEntry") || name.equals("planetExit")) && (!sawHandoff || transitions != 1)) return "No handoff observed";
         if (name.equals("laggedClock") && (heldClock == 0 || !resumedClock)) return "No clock hold/resume observed";
         return null;
+    }
+
+    private static Vector3d centre(double phase) {
+        return new Vector3d(4000000 + 128 * Math.cos(phase), 0, 128 * Math.sin(phase));
+    }
+
+    private static Vector3d centreVelocity(double phase, double rate) {
+        return new Vector3d(-8 * Math.sin(phase) * rate, 0, 8 * Math.cos(phase) * rate);
     }
 
     private static Vector3d accel(Vector3dc r, double mu) {

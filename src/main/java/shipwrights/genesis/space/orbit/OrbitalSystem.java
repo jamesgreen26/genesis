@@ -63,10 +63,12 @@ public final class OrbitalSystem {
         return new OrbitalSystem(copy, roots, report.warnings());
     }
 
-    public OrbitalSystem withoutArrivals() {
+    public OrbitalSystem activeTravel(double arrivalDistance) {
         if (bodies.values().stream().noneMatch(b -> b.arrivalRadius.isPresent())) return this;
         Map<String, Body> copy = new LinkedHashMap<>();
-        bodies.forEach((id, b) -> copy.put(id, new Body(id, b.parent, b.mu, b.soi, b.minimumRadius, b.depth,
+        bodies.forEach((id, b) -> copy.put(id, new Body(id, b.parent, b.mu, b.soi,
+                b.arrivalRadius.isPresent() ? Math.max(0, b.arrivalRadius.getAsDouble() - arrivalDistance) / Math.sqrt(3)
+                        : b.minimumRadius, b.depth,
                 b.isPrimary, b.authoredSoi, OptionalDouble.empty())));
         return new OrbitalSystem(copy, rootIds, report.warnings());
     }

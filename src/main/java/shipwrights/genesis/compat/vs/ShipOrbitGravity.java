@@ -26,6 +26,7 @@ import shipwrights.genesis.space.orbit.OrbitalClock.Jumps.Request;
 import shipwrights.genesis.space.orbit.OrbitalFrame;
 import shipwrights.genesis.space.orbit.OrbitalSystem;
 import shipwrights.genesis.space.orbit.StateVector;
+import shipwrights.genesis.space.travel.CelestialTravel;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,12 +50,41 @@ final class ShipOrbitGravity {
     record Rejection(String reason, long sequence, StateVector actual) {}
     private final Map<Long, Rejection> rejections = new HashMap<>();
     synchronized Rejection rejection(long id) { return rejections.get(id); }
+    private record Launch(int revision, String body, StateVector target, PhysShip previous, long issued, Set<Long> group) {}
+    private final Map<Long, PhysShip> physicsBodies = new HashMap<>();
+    private final Map<Long, Launch> launches = new HashMap<>();
+    private final SurfaceShips departed = new SurfaceShips();
+
+    synchronized boolean canTravel(Set<Long> ids) {
+        return !jumping && !awaitingLandingClock && ids.stream().noneMatch(id -> teleports.containsKey(id) || launches.containsKey(id));
+    }
+
+    synchronized void crossed(LoadedServerShip ship, String body, boolean launch, Set<Long> ids) {
+        long id = ship.getId();
+        ships.remove(id);
+        samples.remove(id);
+        if (launch) {
+            departed.launched(id);
+            launches.put(id, new Launch(((LoadedServerShipInternal) ship).getShipTeleportId(), body,
+                    new StateVector(ship.getTransform().getPositionInWorld(), ship.getVelocity()), physicsBodies.get(id), publications, Set.copyOf(ids)));
+        } else {
+            departed.landed(id);
+            launches.remove(id);
+        }
+    }
+
+    private synchronized boolean canStartJump(long id) { return !launches.containsKey(id) && !departed.contains(id); }
+
     private long publications, minimumCapture;
     private Request captureRequest;
     private boolean awaitingLandingClock;
     private final Map<Long, Pending> teleports = new HashMap<>();
     private final Set<Long> warned = new HashSet<>();
     private final Set<Long> warnedCap = new HashSet<>();
+    private OrbitalClock.Step travelStep;
+    synchronized OrbitalClock.Step travelStep() {
+        return generation == OrbitalMode.snapshot().orElse(null) && !jumping && !awaitingLandingClock ? travelStep : null;
+    }
     private final OrbitalClock clock = new OrbitalClock();
     private CelestialOrbitalSnapshot generation;
     private OrbitalSystem activeSystem;
@@ -82,7 +112,10 @@ final class ShipOrbitGravity {
 
     void publish() {
         var snapshot = OrbitalMode.snapshot().orElse(null);
-        if (snapshot == null) return;
+        if (snapshot == null) {
+            synchronized (this) { travelStep = null; }
+            return;
+        }
         var next = new OrbitalClock.Publication(level.dayTime(), level.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT));
         OrbitalClock.Publication previous;
         Map<Long, Sample> observed;
@@ -90,11 +123,16 @@ final class ShipOrbitGravity {
         boolean changeBase = false;
         synchronized (this) {
             publications++;
+            var world = VSGameUtilsKt.getShipObjectWorld(level);
+            launches.entrySet().removeIf(e -> publications - e.getValue().issued > 120 || world.getAllShips().getById(e.getKey()) == null);
+            departed.reconcile(id -> world.getAllShips().getById(id) != null);
             teleports.entrySet().removeIf(e -> publications - e.getValue().gameIssued > 120);
             previous = generation == snapshot ? publication : null;
             if (generation != snapshot) requests.reset();
             job = revisions == null ? null : requests.observe(next, sequence, publications);
+            if (job != null || !teleports.isEmpty() || generation != snapshot) travelStep = null;
             if (!teleports.isEmpty()) { jumping = false; return; }
+            if (awaitingLandingClock && teleports.isEmpty()) awaitingLandingClock = false;
             if (job != null && captureRequest != job) {
                 captureRequest = job;
                 minimumCapture = sequence;
@@ -110,9 +148,10 @@ final class ShipOrbitGravity {
         if (changeBase) {
             var source = snapshot.physicsMotion(Epoch.ofTicks(job.previous().day()), job.previous().cycling());
             synchronized (this) {
+                travelStep = null;
                 publication = job.previous();
                 motion = source;
-                activeSystem = source.system().withoutArrivals();
+                activeSystem = source.system().activeTravel(CelestialTravel.ARRIVAL_DISTANCE);
                 if (previous == null) clock.reset(); else clock.moveBase(previous, job.previous());
                 minimumCapture = sequence;
             }
@@ -126,7 +165,7 @@ final class ShipOrbitGravity {
                 captureEpoch = latest.start.plus(Epoch.ofTicks(job.next().day()).since(Epoch.ofTicks(job.previous().day())));
             }
             var captured = snapshot.physicsMotion(captureEpoch, publishAt.cycling());
-            var system = captured.system().withoutArrivals();
+            var system = captured.system().activeTravel(CelestialTravel.ARRIVAL_DISTANCE);
             if (job != null) jump(snapshot, captured, captureEpoch, job, observed);
             synchronized (this) {
                 if (generation != snapshot) {
@@ -144,6 +183,7 @@ final class ShipOrbitGravity {
                     minimumCapture = sequence;
                     awaitingLandingClock = !teleports.isEmpty();
                 }
+                if (motion != captured || generation != snapshot || job != null) travelStep = null;
                 generation = snapshot;
                 activeSystem = system;
                 motion = captured;
@@ -168,7 +208,7 @@ final class ShipOrbitGravity {
                     throw new IllegalArgumentException("Connected group destination not certified");
                 Pending pending;
                 synchronized (this) { pending = teleports.get(id); }
-                if (pending != null) throw new IllegalArgumentException("Previous teleport unacknowledged");
+                if (pending != null || !canStartJump(id)) throw new IllegalArgumentException("Previous teleport unacknowledged");
                 Sample at = observed.get(id);
                 if (at == null || at.sequence <= job.issued()) throw new IllegalArgumentException("No post-request physics observation");
                 Epoch from = at.start;
@@ -229,6 +269,14 @@ final class ShipOrbitGravity {
         }
     }
 
+    private boolean acknowledged(PhysShip body, Launch launch) {
+        int revision = revisions == null ? 0 : revisions.read(body);
+        return revision == launch.revision || revision != 0 && revision - launch.revision > 0
+                || revision == 0 && body != launch.previous;
+    }
+
+    synchronized boolean departed(long id) { return departed.contains(id); }
+
     synchronized void tick(PhysTickEvent event) {
         if (!(event.getWorld() instanceof VsiPhysLevel world) || !dimension.equals(world.getDimension()) || motion == null) return;
         if (awaitingLandingClock && !teleports.isEmpty()) {
@@ -236,9 +284,16 @@ final class ShipOrbitGravity {
             clock.restart(pending.epoch, publication);
         }
         var interval = clock.sample(publication, event.getDelta());
+        travelStep = jumping || awaitingLandingClock ? null : interval;
         Epoch epoch = interval.start();
         sequence++;
         var stepMotion = interval.motion(motion);
+        Set<Long> waiting = new HashSet<>();
+        for (var entry : launches.entrySet()) {
+            var body = world.getShipById(entry.getKey());
+            var launch = entry.getValue();
+            if (body == null || body.isStatic() || !acknowledged(body, launch)) waiting.addAll(launch.group);
+        }
         Set<Long> active = new HashSet<>();
         for (PhysShip body : world.getAllPhysShips()) {
             long id = ShipConnections.ANCHOR;
@@ -246,6 +301,20 @@ final class ShipOrbitGravity {
                 id = body.getId();
                 if (body.isStatic()) continue;
                 active.add(id);
+                physicsBodies.put(id, body);
+                if (departed.contains(id) || waiting.contains(id)) continue;
+                var launch = launches.get(id);
+                if (launch != null) {
+                    int revision = revisions == null ? 0 : revisions.read(body);
+                    boolean newer = revision != 0 && revision - launch.revision > 0;
+                    launches.remove(id);
+                    var target = newer ? new StateVector(body.getKinematics().getPosition(), body.getKinematics().getVelocity()) : launch.target;
+                    var owner = activeSystem.primaryAfterRebase(target.position(), epoch, stepMotion, Optional.of(launch.body));
+                    var orbit = new ActiveOrbit(owner.orElse(null));
+                    var relative = OrbitalFrame.relative(target, owner, stepMotion, epoch);
+                    orbit.resume(new OrbitJump.Landing(owner, relative, target, false), epoch);
+                    ships.put(id, orbit);
+                }
                 var k = body.getKinematics();
                 var p = k.getPosition();
                 if (!p.isFinite() || !k.getVelocity().isFinite()) throw new IllegalArgumentException("Invalid kinematics");
@@ -282,11 +351,13 @@ final class ShipOrbitGravity {
                 samples.put(id, new Sample(epoch, publication.day(), publication.cycling(), orbit.primary(), actual, orbit.globalReference(), sequence, event.getDelta(), landingSource, landingSource < 0 ? null : pending.before, jumpDelta, interval.rate(), orbit.rebased(), orbit.discrepancy()));
             } catch (RuntimeException failure) {
                 active.add(id);
+                launches.remove(id);
                 ships.remove(id);
                 samples.remove(id);
                 if (warned.add(id)) LogUtils.getLogger().warn("Skipping orbital gravity for ship {}: {}", id, failure.getMessage());
             }
         }
+        physicsBodies.keySet().retainAll(active);
         ships.keySet().retainAll(active);
         samples.keySet().retainAll(active);
         warned.retainAll(active);

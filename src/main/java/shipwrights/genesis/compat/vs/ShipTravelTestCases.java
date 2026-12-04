@@ -7,6 +7,15 @@ import g_mungus.zps.reactor.ReactorManager;
 import g_mungus.zps.room.Room;
 import g_mungus.zps.room.RoomManager;
 import net.minecraft.core.BlockPos;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.OnDatapackSyncEvent;
+import net.minecraftforge.fml.LogicalSide;
+import shipwrights.genesis.space.Time;
+import shipwrights.genesis.space.OrbitalMode;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import shipwrights.genesis.space.CelestialOrbitalSnapshot;
+import shipwrights.genesis.space.orbit.OrbitalClock;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -16,11 +25,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.FakePlayerFactory;
+import org.joml.Quaterniond;
+import org.joml.Matrix3d;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -51,6 +64,88 @@ final class ShipTravelTestCases {
     private static final BlockPos SHELL_MIN = new BlockPos(0, 1, 0);
     private static final BlockPos SHELL_MAX = new BlockPos(4, 5, 4);
     private static final ResourceLocation FLUX = ResourceLocation.fromNamespaceAndPath("zps", "flux");
+
+    static void crossing(GameTestHelper helper, boolean moon, boolean launch, boolean moving) {
+        crossing(helper, moon, launch, moving, 0);
+    }
+
+    static void crossing(GameTestHelper helper, boolean moon, boolean launch, boolean moving, int clockSteps) {
+        var space = space(helper);
+        var overworld = helper.getLevel();
+        var surface = moon ? space.getServer().getLevel(ResourceKey.create(Registries.DIMENSION,
+                ResourceLocation.fromNamespaceAndPath("genesis", "moon"))) : overworld;
+        var registry = space.registryAccess().registryOrThrow(Celestial.REGISTRY_KEY);
+        var body = registry.getOptional(surface.dimension().location()).orElseThrow();
+        var provider = body.transformProvider();
+        var from = launch ? surface : space;
+        var to = launch ? space : surface;
+        var staging = helper.absolutePos(new BlockPos(1, 1, 1));
+        from.getChunkAt(staging);
+        var assembled = assembleShip(from, staging);
+        var world = VSGameUtilsKt.getShipObjectWorld(overworld);
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(world.getLoadedShips().getById(assembled.getId()) != null && VsCompat.gravityService.travelStep() != null,
+                "Ship not loaded")).thenExecute(() -> {
+            var ship = world.getLoadedShips().getById(assembled.getId());
+            synchronized (VsCompat.gravityService) {
+                var step = VsCompat.gravityService.travelStep();
+                if (clockSteps == -1) {
+                    OrbitalMode.onDatapackSync(new OnDatapackSyncEvent(space.getServer().getPlayerList(), null));
+                    helper.assertTrue(VsCompat.gravityService.travelStep() == null, "Old generation retained its travel step");
+                    step = null;
+                }
+                if (clockSteps > 0) {
+                    var clock = new OrbitalClock();
+                    var publication = new OrbitalClock.Publication(space.dayTime() - 40, true);
+                    for (int i = 0; i < clockSteps; i++) step = clock.sample(publication, OrbitalClock.MAX_LEAD * 2 / 3);
+                    helper.assertTrue(Math.abs(step.rate() - (clockSteps == 2 ? 0.5 : 0)) < 1e-12, "Unexpected fixture rate");
+                }
+                var t = step == null ? Time.get(space) : CelestialOrbitalSnapshot.time(step.start());
+                var center = provider.getPosition(registry, t);
+                var attitude = provider.getRotation(registry, t);
+                var local = moving ? new Vector3d(2, 4, -3) : new Vector3d();
+                var localSpin = moving ? new Vector3d(0.2, -0.4, 0.3) : new Vector3d();
+                var face = new Quaterniond().setFromNormalized(new Matrix3d(new Vector3d(-1, 0, 0),
+                        new Vector3d(0, 0, -1), new Vector3d(0, -1, 0)));
+                var axes = new Quaterniond(attitude).mul(face);
+                var position = launch ? new Vector3d(0, GenesisCommonConfig.atmosphereExitHeight() + 2, 0)
+                        : attitude.transform(new Vector3d(0, 0, -(body.size() / 2 + 30))).add(center);
+                var v = provider.getVelocity(registry, t).mul(step == null ? 0 : step.rate(), new Vector3d());
+                var w = provider.getAngularVelocity(registry, t).mul(step == null ? 0 : step.rate(), new Vector3d());
+                var velocity = launch ? local : axes.transform(local, new Vector3d()).add(v)
+                        .add(w.cross(position.sub(center, new Vector3d()), new Vector3d()));
+                var omega = launch ? localSpin : axes.transform(localSpin, new Vector3d()).add(w);
+                world.teleportShip(ship, VSGameUtilsKt.getVsCore().newShipTeleportData(position, new Quaterniond(), velocity,
+                        omega, VSGameUtilsKt.getDimensionId(from), null, null));
+                if (clockSteps <= 0) ShipTravel.onLevelTick(new TickEvent.LevelTickEvent(LogicalSide.SERVER, TickEvent.Phase.END, from, () -> true));
+                else ShipTravel.tick(from, step);
+                helper.assertTrue(VSGameUtilsKt.getDimensionId(to).equals(ship.getChunkClaimDimension()), "No crossing");
+                var r = ship.getTransform().getPositionInWorld().sub(center, new Vector3d());
+                var expected = launch ? axes.transform(local, new Vector3d()).add(v).add(w.cross(r, new Vector3d())) : local;
+                var expectedSpin = launch ? axes.transform(localSpin, new Vector3d()).add(w) : localSpin;
+                helper.assertTrue(ship.getVelocity().distance(expected) < 1e-8, "Wrong crossing velocity: " + ship.getVelocity() + " expected " + expected);
+                helper.assertTrue(ship.getOmega().distance(expectedSpin) < 1e-8, "Wrong crossing spin: " + ship.getOmega());
+                var point = ship.getTransform().getPositionInWorld();
+                var block = BlockPos.containing(point.x(), point.y(), point.z());
+                var chunk = new ChunkPos(block);
+                to.getChunkSource().addRegionTicket(TicketType.PORTAL, chunk, 3, block);
+                to.getChunk(chunk.x, chunk.z);
+                ship.getActiveChunksSet().forEach((x, z) -> {
+                    var yard = new ChunkPos(x, z);
+                    to.getChunkSource().addRegionTicket(TicketType.PORTAL, yard, 3, block);
+                });
+            }
+        }).thenWaitUntil(() -> {
+            var sample = VsCompat.gravityService.sample(assembled.getId());
+            if (launch) {
+                helper.assertTrue(sample != null, "No destination physics observation");
+                helper.assertTrue(surface.dimension().location().toString().equals(sample.primary()), "Wrong primary " + sample.primary());
+                helper.assertTrue(sample.reference() != null, "No launch orbit inside old minimum radius");
+            } else {
+                helper.assertTrue(VsCompat.gravityService.departed(assembled.getId()), "Missing stale callback gate after landing");
+                helper.assertTrue(sample == null, "Space gravity retained a landed ship");
+            }
+        }).thenExecute(() -> ShipAssembler.INSTANCE.deleteShip(to, shipById(to, assembled.getId()), true, false)).thenSucceed();
+    }
 
     static void shipLeavesForSpaceWithWhatsAboard(GameTestHelper helper) {
         ServerLevel overworld = helper.getLevel();
@@ -287,8 +382,10 @@ final class ShipTravelTestCases {
 
     /// A ship of a 3×3 stone platform at {@code relative} in the test's structure
     private static ServerShip assembleShip(GameTestHelper helper, BlockPos relative) {
-        ServerLevel level = helper.getLevel();
-        BlockPos centre = helper.absolutePos(relative);
+        return assembleShip(helper.getLevel(), helper.absolutePos(relative));
+    }
+
+    private static ServerShip assembleShip(ServerLevel level, BlockPos centre) {
         List<BlockPos> blocks = new ArrayList<>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
