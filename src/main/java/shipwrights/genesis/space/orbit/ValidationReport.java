@@ -20,6 +20,7 @@ public record ValidationReport(List<Warning> warnings) {
     public enum Code {
         DUPLICATE_ID,
         MISSING_PARENT,
+        UNAVAILABLE_MOTION,
         CYCLE,
         INVALID_MU,
         INVALID_MINIMUM_RADIUS,

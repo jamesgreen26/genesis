@@ -188,7 +188,8 @@ class OrbitalSystemTest {
         assertWarning(system, Code.MISSING_PARENT, "orphan", "absent");
         assertWarning(system, Code.CYCLE, "a", "b");
         assertWarning(system, Code.CYCLE, "b", "a");
-        for (String id : new String[]{"orphan", "a", "b", "descendant", "bad"}) assertFalse(system.body(id).isPrimary());
+        for (String id : new String[]{"orphan", "a", "b", "descendant"}) assertNull(system.body(id));
+        assertFalse(system.body("bad").isPrimary());
         for (Code code : new Code[]{Code.INVALID_MU, Code.INVALID_MINIMUM_RADIUS, Code.INVALID_SOI, Code.INVALID_ORBIT}) {
             assertWarning(system, code, "bad", null);
         }

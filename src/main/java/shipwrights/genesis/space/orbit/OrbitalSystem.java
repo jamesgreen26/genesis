@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiPredicate;
 
 /// Lengths are in blocks and mu is in blocks³/s².
 public final class OrbitalSystem {
@@ -186,6 +187,10 @@ public final class OrbitalSystem {
             return define(id, Objects.requireNonNull(parent), mu, minimumRadius, OptionalDouble.of(soi), null, false);
         }
 
+        public Builder body(String id, String parent, double mu, double minimumRadius, OptionalDouble soi) {
+            return define(id, Objects.requireNonNull(parent), mu, minimumRadius, soi, null, false);
+        }
+
         public Builder body(String id, String parent, double mu, double minimumRadius, double semiMajorAxis,
                             double eccentricity, OptionalDouble soi) {
             return define(id, Objects.requireNonNull(parent), mu, minimumRadius, soi, new Orbit(semiMajorAxis, eccentricity), false);
@@ -218,9 +223,25 @@ public final class OrbitalSystem {
         }
 
         public OrbitalSystem build() {
+            return build((id, parent) -> true);
+        }
+
+        /// Includes bodies with usable motion, visiting parents before children.
+        public OrbitalSystem build(BiPredicate<String, Optional<String>> hasMotion) {
             List<Warning> warnings = new ArrayList<>(inputWarnings);
             Map<String, Integer> depths = resolveDepths(warnings);
-            List<Definition> ordered = definitions.values().stream().sorted(Comparator.comparingInt(d -> depths.get(d.id()))).toList();
+            Set<String> available = new HashSet<>();
+            List<Definition> ordered = new ArrayList<>();
+            var byDepth = definitions.values().stream().sorted(Comparator.comparingInt(d -> depths.get(d.id()))).toList();
+            for (Definition d : byDepth) {
+                if (depths.get(d.id()) < 0 || d.parent() != null && !available.contains(d.parent())
+                        || !hasMotion.test(d.id(), Optional.ofNullable(d.parent()))) {
+                    warn(warnings, Code.UNAVAILABLE_MOTION, d.id(), d.parent());
+                    continue;
+                }
+                available.add(d.id());
+                ordered.add(d);
+            }
             Map<String, String> rootIds = new HashMap<>();
             Map<String, Double> radii = new HashMap<>();
             Map<String, Double> distances = new HashMap<>();
@@ -235,7 +256,7 @@ public final class OrbitalSystem {
                         distances.put(d.id(), 0.0);
                         soi = Double.POSITIVE_INFINITY;
                     }
-                } else if (depths.get(d.id()) >= 0) {
+                } else {
                     String root = rootIds.get(d.parent());
                     if (root != null) rootIds.put(d.id(), root);
                     if (d.soi().isEmpty() && positive(d.mu())) {
@@ -293,7 +314,7 @@ public final class OrbitalSystem {
                         primary, d.soi(), arrivalRadius));
             }
             arrivalRadii.forEach((id, radius) -> {
-                if (!bodies.containsKey(id) || !positive(radius)) warn(warnings, Code.INVALID_ARRIVAL_RADIUS, id, null);
+                if (!definitions.containsKey(id) || !positive(radius)) warn(warnings, Code.INVALID_ARRIVAL_RADIUS, id, null);
             });
             validateSiblings(bodies, warnings);
             return new OrbitalSystem(bodies, rootIds, warnings);

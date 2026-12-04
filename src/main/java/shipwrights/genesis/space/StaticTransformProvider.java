@@ -6,9 +6,12 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.util.MoreCodecs;
+
+import java.util.OptionalDouble;
 
 public record StaticTransformProvider(
         Vector3dc position,
@@ -25,6 +28,31 @@ public record StaticTransformProvider(
     @Override
     public Quaterniondc getRotation(Registry<Celestial> celestials, Time time) {
         return new Quaterniond().rotateXYZ(rotation.x(), rotation.y(), rotation.z());
+    }
+
+    @Override
+    public Vector3dc getVelocity(Registry<Celestial> celestials, Time time) {
+        return new Vector3d();
+    }
+
+    @Override
+    public Vector3dc getAcceleration(Registry<Celestial> celestials, Time time) {
+        return new Vector3d();
+    }
+
+    @Override
+    public Vector3dc getAngularVelocity(Registry<Celestial> celestials, Time time) {
+        return new Vector3d();
+    }
+
+    @Override
+    public OptionalDouble speedBound(Registry<Celestial> celestials) {
+        return OptionalDouble.of(0);
+    }
+
+    @Override
+    public OptionalDouble accelerationBound(Registry<Celestial> celestials) {
+        return OptionalDouble.of(0);
     }
 
     @Override

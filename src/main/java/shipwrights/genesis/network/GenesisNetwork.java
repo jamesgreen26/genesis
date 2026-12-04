@@ -8,7 +8,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import shipwrights.genesis.GenesisMod;
 
 public final class GenesisNetwork {
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             GenesisMod.id("main"), () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -26,6 +26,11 @@ public final class GenesisNetwork {
                 .encoder(ObservationCompletePacket::encode)
                 .decoder(ObservationCompletePacket::decode)
                 .consumerMainThread(ObservationCompletePacket::handle)
+                .add();
+        CHANNEL.messageBuilder(OrbitalModePacket.class, 2, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(OrbitalModePacket::encode)
+                .decoder(OrbitalModePacket::decode)
+                .consumerMainThread(OrbitalModePacket::handle)
                 .add();
     }
 

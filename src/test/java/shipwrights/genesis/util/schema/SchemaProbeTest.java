@@ -48,7 +48,7 @@ class SchemaProbeTest {
         Schema schema = SchemaProbe.infer(Celestial.CODEC);
         Schema.MapSchema map = assertInstanceOf(Schema.MapSchema.class, schema);
         assertEquals(List.of("castsLight", "castsShadows", "size", "surfaceTemperature", "heatFalloff",
-                "spaceGravity", "transformProvider"), map.fields().stream().map(Schema.Field::name).toList());
+                "spaceGravity", "sphereOfInfluence", "transformProvider"), map.fields().stream().map(Schema.Field::name).toList());
 
         assertEquals(new Schema.BoolSchema(false), field(schema, "castsLight").schema());
         assertEquals(new Schema.BoolSchema(true), field(schema, "castsShadows").schema());
@@ -59,6 +59,7 @@ class SchemaProbeTest {
         assertEquals(new Schema.NumberSchema(Schema.NumberKind.DOUBLE, Schema.Range.atLeast(0)),
                 field(schema, "spaceGravity").schema());
         assertFalse(field(schema, "spaceGravity").required());
+        assertFalse(field(schema, "sphereOfInfluence").required());
         assertTrue(field(schema, "transformProvider").required());
     }
 

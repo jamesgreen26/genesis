@@ -9,6 +9,7 @@ import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import shipwrights.genesis.compat.Compat;
 import shipwrights.genesis.config.GenesisCommonConfig;
+import shipwrights.genesis.config.GenesisServerConfig;
 import shipwrights.genesis.content.GenesisBlocks;
 import shipwrights.genesis.content.GenesisCreativeTabs;
 import shipwrights.genesis.content.GenesisEntityTypes;
@@ -37,6 +38,7 @@ public class GenesisMod {
         GenesisFeatures.FEATURES.register(modBus);
         modBus.addListener(GenesisOverridesPack::addPackFinders);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, GenesisCommonConfig.SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, GenesisServerConfig.SPEC);
         GenesisNetwork.register();
         Compat.init();
     }

@@ -123,7 +123,7 @@ public record OfflineCelestials(Registry<Celestial> registry, Map<ResourceLocati
         Celestial celestial = celestials.get(id);
         if (celestial == null || !visited.add(id)) return false;
         if (celestial.transformProvider() instanceof OrbitingTransformProvider orbit) {
-            return isPlaceable(orbit.parent(), celestials, visited);
+            return isPlaceable(orbit.parentId(), celestials, visited);
         }
         return true;
     }

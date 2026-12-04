@@ -630,14 +630,16 @@ public class SolarSystemScreen extends Screen {
 
         for (Celestial celestial : celestials) {
             if (!(celestial.transformProvider() instanceof OrbitingTransformProvider orbit)) continue;
-            Celestial parent = celestials.get(orbit.parent());
-            if (parent == null || orbit.period() == 0) continue;
+            Celestial parent = celestials.get(orbit.parentId());
+            if (parent == null) continue;
+            double period = orbit.effectivePeriod(celestials);
+            if (period == 0) continue;
 
             Vector3dc parentNow = parent.transformProvider().getPosition(celestials, time);
             BufferBuilder builder = Tesselator.getInstance().getBuilder();
             builder.begin(VertexFormat.Mode.DEBUG_LINE_STRIP, DefaultVertexFormat.POSITION_COLOR);
             for (int i = 0; i <= ORBIT_SEGMENTS; i++) {
-                double ticks = time.simple() + Math.abs(orbit.period()) * i / ORBIT_SEGMENTS;
+                double ticks = time.simple() + Math.abs(period) * i / ORBIT_SEGMENTS;
                 Time at = new Time((long) Math.floor(ticks), (float) (ticks - Math.floor(ticks)));
                 Vector3dc position = orbit.getPosition(celestials, at);
                 Vector3dc parentThen = parent.transformProvider().getPosition(celestials, at);
