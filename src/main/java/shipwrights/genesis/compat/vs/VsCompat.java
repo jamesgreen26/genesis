@@ -2,6 +2,7 @@ package shipwrights.genesis.compat.vs;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.IEventBus;
 import org.valkyrienskies.mod.api.ValkyrienSkies;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
@@ -16,6 +17,8 @@ import shipwrights.genesis.space.travel.CelestialTravelEvent;
 /// {@link shipwrights.genesis.compat.Compat}), so this package alone may use its classes
 public final class VsCompat {
 
+    static volatile ShipOrbitGravity gravityService;
+
     private VsCompat() {
     }
 
@@ -29,9 +32,16 @@ public final class VsCompat {
         var integrator = ShipGravityStep.configured();
         if (integrator == null) return null;
         return CelestialTravel.space(server.overworld()).map(level -> {
-            var gravity = new ShipOrbitGravity(VSGameUtilsKt.getDimensionId(level), GenesisServerConfig.orbitalGravitySpeedCap(), integrator);
+            var gravity = new ShipOrbitGravity(level, GenesisServerConfig.orbitalGravitySpeedCap(), integrator);
+            gravityService = gravity;
+            gravity.publish();
+            MinecraftForge.EVENT_BUS.register(gravity);
             var listener = ValkyrienSkies.api().getPhysTickEvent().on(gravity::tick);
-            return (Runnable) listener::unregister;
+            return (Runnable) () -> {
+                listener.unregister();
+                gravityService = null;
+                MinecraftForge.EVENT_BUS.unregister(gravity);
+            };
         }).orElse(null);
     }
 

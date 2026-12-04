@@ -54,6 +54,23 @@ public final class OrbitalSystem {
         return size * (Math.sqrt(3) / 2) + margin;
     }
 
+    public OrbitalSystem retaining(Set<String> ids) {
+        if (ids.containsAll(bodies.keySet())) return this;
+        Map<String, Body> copy = new LinkedHashMap<>(bodies);
+        copy.keySet().retainAll(ids);
+        Map<String, String> roots = new HashMap<>(rootIds);
+        roots.keySet().retainAll(ids);
+        return new OrbitalSystem(copy, roots, report.warnings());
+    }
+
+    public OrbitalSystem withoutArrivals() {
+        if (bodies.values().stream().noneMatch(b -> b.arrivalRadius.isPresent())) return this;
+        Map<String, Body> copy = new LinkedHashMap<>();
+        bodies.forEach((id, b) -> copy.put(id, new Body(id, b.parent, b.mu, b.soi, b.minimumRadius, b.depth,
+                b.isPrimary, b.authoredSoi, OptionalDouble.empty())));
+        return new OrbitalSystem(copy, rootIds, report.warnings());
+    }
+
     public Collection<Body> bodies() {
         return bodies.values();
     }
@@ -81,10 +98,18 @@ public final class OrbitalSystem {
     }
 
     public Optional<String> primaryAt(Vector3dc position, Epoch time, CelestialMotion motion, Optional<String> previous) {
+        return resolve(position, time, motion, previous, false);
+    }
+
+    public Optional<String> primaryAfterRebase(Vector3dc position, Epoch time, CelestialMotion motion, Optional<String> previous) {
+        return resolve(position, time, motion, previous, true);
+    }
+
+    private Optional<String> resolve(Vector3dc position, Epoch time, CelestialMotion motion, Optional<String> previous, boolean strict) {
         if (!finite(position)) return Optional.empty();
         Set<String> containing = new HashSet<>();
         for (Body root : roots) {
-            if (contains(root, position, time, motion, pointRadius(root, previous))) containing.add(root.id());
+            if (contains(root, position, time, motion, pointRadius(root, previous, strict))) containing.add(root.id());
         }
         if (containing.isEmpty()) return Optional.empty();
         for (Body candidate : primaries) {
@@ -95,12 +120,12 @@ public final class OrbitalSystem {
                 while (ancestor.parent().isPresent()) ancestor = bodies.get(ancestor.parent().get());
                 Vector3dc center = motion.position(ancestor.id(), time);
                 if (!finite(center) || roots.stream().noneMatch(r -> containing.contains(r.id())
-                        && contains(r, position, time, motion, r.soi())
-                        && contains(r, center, time, motion, r.soi()))) continue;
+                        && contains(r, position, time, motion, pointRadius(r, Optional.empty(), strict))
+                        && contains(r, center, time, motion, pointRadius(r, Optional.empty(), strict)))) continue;
             }
             Body gate = candidate;
             while (gate != null && !gate.id().equals(root)) {
-                if (!contains(gate, position, time, motion, pointRadius(gate, previous))) break;
+                if (!contains(gate, position, time, motion, pointRadius(gate, previous, strict))) break;
                 gate = gate.parent().map(bodies::get).orElse(null);
             }
             if (gate == null || gate.id().equals(root)) return Optional.of(candidate.id());
@@ -108,9 +133,11 @@ public final class OrbitalSystem {
         return Optional.empty();
     }
 
-    private double pointRadius(Body gate, Optional<String> previous) {
+    private double pointRadius(Body gate, Optional<String> previous, boolean strict) {
         double radius = gateRadius(gate, previous);
-        return radius > gate.soi() ? radius + soiTolerance(radius) : radius;
+        if (Double.isInfinite(radius)) return radius;
+        if (radius > gate.soi()) return radius + soiTolerance(radius);
+        return strict ? Math.nextDown(radius - soiTolerance(radius)) : radius;
     }
 
     static double soiTolerance(double radius) {

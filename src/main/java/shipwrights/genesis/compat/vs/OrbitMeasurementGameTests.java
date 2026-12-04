@@ -11,6 +11,12 @@ import shipwrights.genesis.compat.Compat;
 public class OrbitMeasurementGameTests {
     private static final String TEMPLATE = "celestialtravelgametests.emptyplatform";
 
+    @GameTest(templateNamespace = "genesis_orbit_safety", template = TEMPLATE, batch = "surface_safety", timeoutTicks = 30000)
+    public static void orbitalSurfaceSafety(GameTestHelper helper) {
+        helper.assertTrue(Compat.isVsLoaded(), "VS is required for this fixture");
+        OrbitMeasurementTestCases.safety(helper);
+    }
+
     @GameTest(template = TEMPLATE, batch = "isolated_free", timeoutTicks = 200000)
     public static void isolatedFree(GameTestHelper helper) {
         if (Compat.isVsLoaded()) OrbitMeasurementTestCases.isolated(helper, "FREE");

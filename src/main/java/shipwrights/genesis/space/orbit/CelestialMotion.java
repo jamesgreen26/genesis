@@ -1,11 +1,22 @@
 package shipwrights.genesis.space.orbit;
 
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.Optional;
 
 /// Motion uses global, nonrotating axes.
 public interface CelestialMotion {
+    static CelestialMotion stationary(Vector3dc centre) {
+        var fixed = new Vector3d(centre);
+        return new CelestialMotion() {
+            public Vector3dc position(String id, Epoch t) { return new Vector3d(fixed); }
+            public Vector3dc velocity(String id, Epoch t) { return new Vector3d(); }
+            public double relativeSpeedBound(String id, Optional<String> frame, Epoch from, Epoch to) { return 0; }
+            public double relativeAccelerationBound(String id, Optional<String> frame, Epoch from, Epoch to) { return 0; }
+        };
+    }
+
     /// Returns a fresh global position in blocks.
     Vector3dc position(String bodyId, Epoch time);
 

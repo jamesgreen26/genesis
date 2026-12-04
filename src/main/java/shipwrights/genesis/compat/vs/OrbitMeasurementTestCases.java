@@ -18,6 +18,9 @@ import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import org.valkyrienskies.mod.common.assembly.ShipAssembler;
 import shipwrights.genesis.space.OrbitalMode;
 import shipwrights.genesis.space.orbit.ActiveOrbit;
+import shipwrights.genesis.space.orbit.CelestialMotion;
+import shipwrights.genesis.space.orbit.Epoch;
+import shipwrights.genesis.space.orbit.OrbitalSystem;
 import shipwrights.genesis.space.orbit.OrbitalElements;
 import shipwrights.genesis.space.orbit.KeplerPropagator;
 import shipwrights.genesis.space.orbit.PropagationResult;
@@ -31,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalDouble;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.Locale;
@@ -42,7 +46,7 @@ final class OrbitMeasurementTestCases {
     private static final int LOAD_OBSERVATIONS = 100;
     private static final int SEED_OBSERVATIONS = 120;
     private static final TicketType<String> TICKET = TicketType.create("orbit_measurement", String::compareTo);
-    private enum Mode { FREE, SLEEP, POINT, ANALYTIC, LIVE, REFERENCE, BURN, CAP, SURFACE }
+    private enum Mode { FREE, SLEEP, POINT, ANALYTIC, LIVE, DYNAMICS, REFERENCE, BURN, CAP, SURFACE, PRECISION }
 
     private record Trial(String name, Mode mode, Vector3d centre, Vector3d start, Vector3d velocity, Vector3d omega,
                          double mu, double duration) {}
@@ -97,6 +101,12 @@ final class OrbitMeasurementTestCases {
                 new Vector3d(0, 0, 50), new Vector3d(), primary.mu(), 2 * 2 * Math.PI * 64 / 50)));
     }
 
+    static void dynamics(GameTestHelper helper, String name, double duration) {
+        Vector3d centre = new Vector3d((name.equals("timeJumps") || name.equals("blockedJump")) ? 2000000 : 4000000, 0, 0);
+        run(helper, List.of(new Trial(name, Mode.DYNAMICS, centre, new Vector3d(centre).add(100, 0, 0),
+                new Vector3d(), new Vector3d(), 0, duration)));
+    }
+
     static void isolated(GameTestHelper helper, String kind) {
         Mode mode = Mode.valueOf(kind);
         run(helper, List.of(new Trial("isolated-" + kind, mode, new Vector3d(), new Vector3d(1000, 0, 0),
@@ -116,6 +126,22 @@ final class OrbitMeasurementTestCases {
         Vector3d centre = new Vector3d(0, 48, 0);
         trials.add(new Trial("burn-200-0", Mode.BURN, centre, new Vector3d(centre).add(1000, 0, 0),
                 new Vector3d(0, 0, 200), new Vector3d(), 40000000, 6 * 2 * Math.PI * 1000 / 200));
+        addSafetyTrials(trials);
+        for (int offset : new int[]{130000, 4000000, 16777210, 16777222, 29999000, -29999000}) {
+            var start = new Vector3d(offset, 70, 8000);
+            trials.add(new Trial("precision-" + offset, Mode.PRECISION, new Vector3d(start).sub(0, 1000, 0), start,
+                    new Vector3d(0, 0, 20), new Vector3d(), 1e-5, 4));
+        }
+        run(helper, trials);
+    }
+
+    static void safety(GameTestHelper helper) {
+        List<Trial> trials = new ArrayList<>();
+        addSafetyTrials(trials);
+        run(helper, trials);
+    }
+
+    private static void addSafetyTrials(List<Trial> trials) {
         for (Mode mode : List.of(Mode.CAP, Mode.SURFACE)) {
             Vector3d origin = new Vector3d(4096, mode == Mode.CAP ? 96 : 128, -4096);
             trials.add(new Trial(mode.name().toLowerCase(Locale.ROOT), mode, origin, new Vector3d(origin).add(1000, 0, 0),
@@ -136,7 +162,11 @@ final class OrbitMeasurementTestCases {
                     new Vector3d(origin).add(inside ? 978 : 982, 0, 0), new Vector3d(inside ? 0 : -400, 0, 0),
                     new Vector3d(), 40000000, 4));
         }
-        run(helper, trials);
+        for (int x : new int[]{10000000, 29999000}) {
+            var centre = new Vector3d(x - 978, 48, -4096);
+            trials.add(new Trial("surface-inside-" + x, Mode.SURFACE, centre, new Vector3d(x, 48, -4096),
+                    new Vector3d(), new Vector3d(), 40000000, 4));
+        }
     }
 
     private static void run(GameTestHelper helper, List<Trial> trials) {
@@ -156,6 +186,7 @@ final class OrbitMeasurementTestCases {
                     probe.gameTick = space.getGameTime();
                     if (space.getGameTime() % 10 == 0) probe.sampleLoad();
                     if (probe.ready && !probe.seeded) probe.seed();
+                    if (probe.dynamics != null && probe.started && !probe.done) probe.dynamics.gameTick(probe.elapsed);
                     if (failure == null && probe.error != null) failure = probe.error;
                 }
                 if (!stalled && trials.get(0).mode == Mode.SLEEP && probes.get(0).elapsed > 2) {
@@ -172,6 +203,7 @@ final class OrbitMeasurementTestCases {
                     helper.fail("measuring");
                 }
                 for (Probe p : probes) {
+                    if (failure == null && p.dynamics != null) failure = p.dynamics.completionError();
                     p.close();
                     if (failure == null && p.trial.mode == Mode.FREE && p.positionError > 0.5)
                         failure = p.trial.name + " free-flight position error " + p.positionError;
@@ -200,6 +232,8 @@ final class OrbitMeasurementTestCases {
         final BufferedWriter csv;
         volatile long gameTick, stallTick = -1;
         volatile boolean ready, seeded, done;
+        final DynamicsTrial dynamics;
+        Vector3dc seedPosition, seedVelocity;
         volatile String error;
         int missingLoads, missingSeed;
         volatile String load = ",false,false,false,0,0,false";
@@ -224,7 +258,12 @@ final class OrbitMeasurementTestCases {
         boolean moved;
         Vector3d last;
         int held;
+        int precisionSteps;
+        Vector3dc precisionPrediction;
+        double burnBase, accumulatedBurn;
         final ShipGravityStep integrator = ShipGravityStep.configured();
+        final OrbitalSystem system;
+        final CelestialMotion fixed;
         final ActiveOrbit orbit = new ActiveOrbit("fixture");
         StateVector analyticSeed;
         double analyticEpoch, maxReferenceError, maxAnalyticError, peak, burnVelocityError;
@@ -236,7 +275,13 @@ final class OrbitMeasurementTestCases {
         Probe(ServerLevel level, Trial trial) {
             this.level = level;
             this.trial = trial;
+            system = controlled() ? OrbitalSystem.builder().root("fixture", trial.mu, trial.mode == Mode.SURFACE ? 980 : 1,
+                    OptionalDouble.of(Double.POSITIVE_INFINITY)).build() : null;
+            fixed = CelestialMotion.stationary(trial.centre);
             dimension = VSGameUtilsKt.getDimensionId(level);
+            dynamics = trial.mode == Mode.DYNAMICS ? new DynamicsTrial(level, trial.name) : null;
+            seedPosition = trial.start;
+            seedVelocity = trial.velocity;
             Vector3d staging = new Vector3d(trial.start).add(0, 64, 0);
             BlockPos a = BlockPos.containing(staging.x, staging.y, staging.z);
             loadCourse();
@@ -253,6 +298,7 @@ final class OrbitMeasurementTestCases {
                 Path dir = Path.of(System.getProperty("genesis.orbitMeasurements", "../build/orbit-measurements"));
                 Files.createDirectories(dir);
                 csv = Files.newBufferedWriter(dir.resolve(trial.name + ".csv"));
+                if (dynamics != null) csv.write("epoch,day,cycling,primary,expectedPositionError,clockLead,velocityChange,velocityError,stalling,rate,rebased,modelError,residualX,residualY,residualZ,expectedKick,impulseError,impulseAllowance,");
                 csv.write("t,dt,gameTick,nanos,stallTick,x,y,z,vx,vy,vz,wx,wy,wz,sleeping,fx,fy,fz,mass,energy,hx,hy,hz,radius,fallback,referenceError,analyticError,a,e,burnVelocityError,vsLoaded,terrainLoaded,ticketed,gameChunkX,gameChunkZ,yardLoaded,kinematicTarget,heldSteps\n");
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
@@ -262,7 +308,12 @@ final class OrbitMeasurementTestCases {
 
         void loadCourse() {
             double radius = trial.start.distance(trial.centre);
-            if ((trial.name.startsWith("isolated-") && trial.mode != Mode.FREE) || controlled()) {
+            if (trial.mode == Mode.PRECISION) {
+                for (double z = 0; z <= trial.duration * 20; z += 8) cover(trial.start.x, trial.start.z + z);
+            } else if (dynamics != null) {
+                for (int x = -224; x <= 224; x += 16) for (int z = -224; z <= 224; z += 16)
+                    cover(trial.centre.x + x, trial.centre.z + z);
+            } else if ((trial.name.startsWith("isolated-") && trial.mode != Mode.FREE) || controlled()) {
                 if (trial.mode == Mode.CAP || trial.mode == Mode.SURFACE) {
                     for (int x = 800; x <= 1000; x += 8) {
                         for (int z = 0; z <= (trial.velocity.z != 0 ? 104 : 0); z += 8) cover(trial.centre.x + x, trial.centre.z + z);
@@ -301,9 +352,14 @@ final class OrbitMeasurementTestCases {
         }
 
         void seed() {
+            if (dynamics != null) {
+                StateVector seed = dynamics.seed();
+                seedPosition = seed.position();
+                seedVelocity = seed.velocity();
+            }
             seeded = true;
             VSGameUtilsKt.getShipObjectWorld(level).teleportShip(ship, VSGameUtilsKt.getVsCore().newShipTeleportData(
-                    trial.start, ship.getTransform().getShipToWorldRotation(), trial.velocity, trial.omega,
+                    seedPosition, ship.getTransform().getShipToWorldRotation(), seedVelocity, trial.omega,
                     dimension, null, null));
         }
 
@@ -328,7 +384,7 @@ final class OrbitMeasurementTestCases {
                 }
                 var state = body.getKinematics();
                 Vector3dc p = state.getPosition(), v = state.getVelocity(), w = state.getAngularVelocity();
-                if (!started && (p.distance(trial.start) > 8 || v.distance(trial.velocity) > 0.001
+                if (!started && (p.distance(seedPosition) > 8 || v.distance(seedVelocity) > 0.001
                         || body instanceof VsiPhysShip phys && phys.getKinematicTarget() != null)) {
                     if (++missingSeed >= SEED_OBSERVATIONS)
                         error = trial.name + ": teleport seed not observed for ship " + ship.getId() + ", position=" + p + ", velocity=" + v;
@@ -342,10 +398,34 @@ final class OrbitMeasurementTestCases {
                 boolean fallback = false;
                 StateVector actual = new StateVector(r, v);
                 double refError = Double.NaN, analyticError = 0, axis = 0, eccentricity = 0;
-                if (trial.mode == Mode.LIVE) {
+                if (dynamics != null) {
+                    error = dynamics.observe(ship.getId(), p, v, elapsed, dt, elapsed + 1e-9 >= trial.duration, csv);
+                } else if (trial.mode == Mode.LIVE) {
                     double phase = elapsed * 50 / 64;
                     analyticError = r.distance(64 * Math.cos(phase), 0, 64 * Math.sin(phase));
                     if (analyticError > 0.5) error = "Production gravity phase error " + analyticError;
+                } else if (trial.mode == Mode.PRECISION) {
+                    double q = Math.ulp(p.x()) * integrator.substeps() / dt;
+                    if (precisionSteps < 128) {
+                        if (precisionPrediction != null) {
+                            analyticError = Math.abs(v.x() - precisionPrediction.x());
+                            if (analyticError > 1e-8 + 12 * Math.ulp((float) Math.abs(v.x()))) error = trial.name + ": native prediction error " + analyticError;
+                        }
+                        double[] fractions = {0, 0.25, 0.49, 0.51, 1, 2, -0.49, -0.51};
+                        f.x = fractions[(precisionSteps / 4) % fractions.length] * q * integrator.substeps() * body.getMass() / dt;
+                        precisionPrediction = integrator.predict(p, v, f, dt, body.getMass());
+                        body.applyWorldForce(f, p);
+                    } else {
+                        if (precisionSteps == 128) burnBase = v.x();
+                        if (precisionSteps > 128) accumulatedBurn += v.x() - precisionPrediction.x();
+                        f.set(integrator.applyPatched(orbit, body, new StateVector(p, v), system, fixed, Epoch.at(elapsed), 400, dt));
+                        precisionPrediction = integrator.predict(p, v, f, dt, body.getMass());
+                        body.applyWorldForce(new Vector3d(body.getMass() * 0.0073, 0, 0), p);
+                        burnVelocityError = Math.abs(orbit.reference().velocity().x() - burnBase - accumulatedBurn);
+                        if (elapsed + 1e-9 >= trial.duration && (accumulatedBurn < 0.01 || burnVelocityError > 0.0003))
+                            error = trial.name + ": weak burn=" + accumulatedBurn + " reference error=" + burnVelocityError;
+                    }
+                    precisionSteps++;
                 } else if (controlled()) {
                     if (analyticSeed == null) analyticSeed = new StateVector(trial.start.sub(trial.centre, new Vector3d()), trial.velocity);
                     boolean coast = trial.mode == Mode.REFERENCE || trial.mode == Mode.BURN;
@@ -369,11 +449,14 @@ final class OrbitMeasurementTestCases {
                         }
                     } else if (trial.mode == Mode.CAP && (v.length() > 400 || elapsed > 0.1 && v.length() < 400 - capIncrement(p.x(), dt))) {
                         error = trial.name + ": speed " + v.length();
-                    } else if (trial.mode == Mode.SURFACE && (r.length() < (Math.min(980, trial.start.distance(trial.centre) - dt * (1 - (integrator.substeps() + 1.0) / (2 * integrator.substeps())) * Math.max(0, -trial.velocity.x) - 1e-5))
+                    } else if (trial.mode == Mode.SURFACE && (r.length() < (trial.name.equals("surface-close")
+                            ? trial.start.distance(trial.centre) + dt * (1 - (integrator.substeps() + 1.0) / (2 * integrator.substeps())) * trial.velocity.x
+                            : Math.min(980, trial.start.distance(trial.centre))) - 1e-5
+                            || v.x() > 2 + Math.ulp(2f) + integrator.substeps() * Math.ulp(p.x()) / dt || trial.name.equals("surface-close") && elapsed == dt && Math.abs(v.x()) > 1e-6
                             || elapsed > 3 && (r.length() < 980 || r.length() > 981 || v.length() > 0.001))) {
                         error = trial.name + ": radius " + r.length() + " speed " + v.length();
                     }
-                    f.set(integrator.apply(orbit, body, actual, trial.mu, trial.mode == Mode.SURFACE ? 980 : 1, 400, dt));
+                    f.set(integrator.applyPatched(orbit, body, new StateVector(p, v), system, fixed, Epoch.at(elapsed), 400, dt));
                     fallback = orbit.fallback();
                     if (postBurn && !pulsed) {
                         pulsed = true;
@@ -434,6 +517,7 @@ final class OrbitMeasurementTestCases {
 
         synchronized void close() {
             done = true;
+            if (dynamics != null) dynamics.close();
             listener.unregister();
             for (ChunkPos chunk : terrain) level.getChunkSource().removeRegionTicket(TICKET, chunk, 2, trial.name);
             for (ChunkPos chunk : yard) level.getChunkSource().removeRegionTicket(TICKET, chunk, 2, trial.name);

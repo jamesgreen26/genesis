@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.MinecraftBootstrap;
 import shipwrights.genesis.space.orbit.Epoch;
+import shipwrights.genesis.space.orbit.OrbitJump;
 import shipwrights.genesis.space.orbit.PatchedConicPropagator;
 import shipwrights.genesis.space.orbit.StateVector;
 
@@ -60,6 +61,94 @@ class CelestialOrbitalSnapshotTest {
                 assertEquals(0, snapshot.velocity(PLANET.toString(), time).distance(velocity), 2e-8);
             }
         }
+    }
+
+    @Test
+    void customPhysicsMotionNeverReentersProviderAfterPublication() {
+        boolean[] published = {false};
+        register(STAR, new Drifting(Optional.empty(), OptionalDouble.of(20), OptionalDouble.of(0)) {
+            @Override
+            public Vector3d getPosition(Registry<Celestial> registry, Time t) {
+                assertFalse(published[0]);
+                return new Vector3d(super.getPosition(registry, t));
+            }
+            @Override
+            public Vector3d getVelocity(Registry<Celestial> registry, Time t) {
+                assertFalse(published[0]);
+                return new Vector3d(super.getVelocity(registry, t));
+            }
+        });
+        var snapshot = build(20);
+        var ephemeris = snapshot.physicsMotion(Epoch.at(4), true);
+        var frozen = snapshot.physicsMotion(Epoch.at(4), false);
+        published[0] = true;
+        for (double t : new double[]{3.9, 3.98, 4, 4.025, 4.05}) {
+            assertEquals(8 * t, ephemeris.position(STAR.toString(), t).x(), 1e-6);
+            assertEquals(8, ephemeris.velocity(STAR.toString(), t).x(), 1e-5);
+            assertTrue(ephemeris.relativeSpeedBound(STAR.toString(), Optional.empty(), Epoch.at(3.9), Epoch.at(4.05)) >= 8);
+            assertEquals(32, frozen.position(STAR.toString(), t).x(), 1e-6);
+            assertEquals(0, frozen.velocity(STAR.toString(), t).length());
+        }
+    }
+
+    @Test
+    void failedCustomPublicationPrunesOnlyItsSubtreeAndRetriesAtSameFrozenEpoch() {
+        boolean[] fail = {false};
+        fixed(STAR);
+        register(OTHER, new Drifting(Optional.empty(), OptionalDouble.of(20), OptionalDouble.of(0)) {
+            @Override public Vector3dc getPosition(Registry<Celestial> r, Time t) {
+                if (fail[0]) throw new IllegalStateException("transient provider");
+                return super.getPosition(r, t);
+            }
+        });
+        register(MOON, orbit(OTHER, 50, 500, 0, 0));
+        var model = build(20);
+        for (boolean cycling : new boolean[]{false, true}) {
+            fail[0] = true;
+            var failed = model.physicsMotion(ZERO, cycling);
+            assertNotNull(failed.system().body(STAR.toString()));
+            assertNull(failed.system().body(OTHER.toString()));
+            assertNull(failed.system().body(MOON.toString()));
+            fail[0] = false;
+            assertNotNull(model.physicsMotion(ZERO, cycling).system().body(MOON.toString()));
+        }
+    }
+
+    @Test
+    void distantCustomMotionIsNotQueriedMidArcButMissingPublicationRejectsTheJump() {
+        boolean[] fail = {false};
+        fixed(STAR);
+        register(OTHER, new Drifting(Optional.empty(), OptionalDouble.of(1), OptionalDouble.of(0)) {
+            @Override public Vector3dc getPosition(Registry<Celestial> registry, Time t) {
+                if (fail[0] && t.simple() < 17) throw new IllegalStateException("Unavailable mid-arc");
+                return new Vector3d(1000000, 0, 0);
+            }
+            @Override public Vector3dc getVelocity(Registry<Celestial> registry, Time t) { return new Vector3d(); }
+        });
+        var model = build(20);
+        fail[0] = true;
+        Epoch end = Epoch.at(1);
+        var frame = Optional.of(STAR.toString());
+        var ship = new StateVector(new Vector3d(100, 0, 0), new Vector3d(0, 0, 2));
+        var destinations = model.reachableDuringJump(model.physicsMotion(end, true), ship, frame, ZERO, end, end);
+        assertNull(destinations.body(OTHER.toString()));
+        assertDoesNotThrow(() -> OrbitJump.landing(destinations, model, frame, ship, ZERO, end));
+        assertThrows(ArithmeticException.class, () -> model.reachableDuringJump(model.physicsMotion(ZERO, false), ship, frame, ZERO, end, ZERO));
+    }
+
+    @Test
+    void discreditedRemoteProviderCannotBePrunedFromAJump() {
+        fixed(STAR);
+        register(OTHER, new Drifting(Optional.empty(), OptionalDouble.of(1), OptionalDouble.of(0)) {
+            @Override public Vector3dc getPosition(Registry<Celestial> registry, Time time) { return new Vector3d(1e6, 0, 0); }
+            @Override public Vector3dc getVelocity(Registry<Celestial> registry, Time time) { return new Vector3d(time.ticks() == 10 ? 8 : 0, 0, 0); }
+        });
+        var model = build(1);
+        assertEquals(Double.POSITIVE_INFINITY, model.relativeSpeedBound(OTHER.toString(), Optional.empty(), ZERO, Epoch.at(1)));
+        var captured = model.physicsMotion(Epoch.at(2), true);
+        var system = model.reachableDuringJump(captured, new StateVector(new Vector3d(100, 0, 0), new Vector3d()),
+                Optional.of(STAR.toString()), ZERO, Epoch.at(2), Epoch.at(2));
+        assertNotNull(system.body(OTHER.toString()));
     }
 
     @Test

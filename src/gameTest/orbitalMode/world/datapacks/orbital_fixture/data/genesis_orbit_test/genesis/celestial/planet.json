@@ -1,0 +1,8 @@
+{
+  "castsLight": false,
+  "castsShadows": false,
+  "size": 2,
+  "spaceGravity": 640,
+  "sphereOfInfluence": 42,
+  "transformProvider": { "type": "genesis:orbiting", "parent": "genesis_orbit_test:star", "distance": 128, "period": 2000, "rotation": {"dayLength": "tidally_locked"} }
+}

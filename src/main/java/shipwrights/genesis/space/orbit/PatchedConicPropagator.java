@@ -1,6 +1,5 @@
 package shipwrights.genesis.space.orbit;
 
-import org.joml.Vector3d;
 import shipwrights.genesis.space.orbit.EventFinder.Event;
 
 import java.util.ArrayList;
@@ -55,11 +54,11 @@ public final class PatchedConicPropagator {
             StateVector relative;
             Optional<String> next;
             try {
-                StateVector global = translate(state, motion, primary, time, 1);
+                StateVector global = OrbitalFrame.global(state, primary, motion, time);
                 next = event.kind() == EventFinder.Kind.ENTRY ? Optional.of(event.body())
                         : EventFinder.afterExit(system, motion, event, global);
                 if (next.equals(primary)) return new Result(Status.FAILURE, primary, state, time, events, "Inconsistent SOI hierarchy at crossing");
-                relative = translate(global, motion, next, time, -1);
+                relative = OrbitalFrame.relative(global, next, motion, time);
                 if (!relative.isFinite()) throw new ArithmeticException("Nonfinite frame transform");
             } catch (ArithmeticException failure) {
                 return new Result(Status.FAILURE, primary, state, time, events, failure.getMessage());
@@ -68,12 +67,5 @@ public final class PatchedConicPropagator {
             state = relative;
             if (time.equals(t1)) return new Result(Status.COMPLETE, primary, state, time, events, "");
         }
-    }
-
-    private static StateVector translate(StateVector state, CelestialMotion motion, Optional<String> primary, Epoch t, int sign) {
-        if (primary.isEmpty()) return state;
-        String id = primary.get();
-        return new StateVector(new Vector3d(state.position()).fma(sign, motion.position(id, t)),
-                new Vector3d(state.velocity()).fma(sign, motion.velocity(id, t)));
     }
 }

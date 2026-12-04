@@ -8,12 +8,15 @@ import org.joml.Vector3dc;
 import org.slf4j.Logger;
 import shipwrights.genesis.space.orbit.CelestialMotion;
 import shipwrights.genesis.space.orbit.Epoch;
+import shipwrights.genesis.space.orbit.OrbitalClock;
 import shipwrights.genesis.space.orbit.OrbitalSystem;
+import shipwrights.genesis.space.orbit.StateVector;
 import shipwrights.genesis.space.travel.CelestialTravel;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -126,6 +129,130 @@ public final class CelestialOrbitalSnapshot implements CelestialMotion {
         });
         system.validationReport().warnings().forEach(warning -> warnings.add(warning.toString()));
         return new CelestialOrbitalSnapshot(system, nodes, warnings);
+    }
+
+    public CelestialOrbitalSnapshot physicsMotion(Epoch sample, boolean cycling) {
+        if (cycling && nodes.values().stream().noneMatch(n -> n.motion instanceof CustomMotion)) return this;
+        Map<String, Node> captured = new HashMap<>();
+        Set<String> failed = new HashSet<>();
+        List<String> diagnostics = new ArrayList<>();
+        for (String id : nodes.keySet()) {
+            try { capture(id, sample, cycling, captured, failed); }
+            catch (RuntimeException failure) { diagnostics.add(id + ": " + failure.getMessage()); }
+        }
+        return new CelestialOrbitalSnapshot(system.retaining(captured.keySet()), captured, diagnostics);
+    }
+
+    private Node capture(String id, Epoch sample, boolean cycling, Map<String, Node> captured, Set<String> failed) {
+        Node done = captured.get(id);
+        if (done != null) return done;
+        if (!failed.add(id)) throw new ArithmeticException("Unavailable motion for " + id);
+        var parentId = system.body(id).parent();
+        if (parentId.isPresent()) capture(parentId.get(), sample, cycling, captured, failed);
+        Node original = nodes.get(id);
+        Motion motion = original.motion;
+        Node parent = null;
+        if (!cycling) {
+            Vector3dc point = position(id, sample);
+            if (!point.isFinite()) throw new ArithmeticException("Nonfinite frozen position");
+            motion = new FixedMotion(point);
+        }
+        else if (motion instanceof CustomMotion custom) {
+            motion = new PiecewiseMotion(sample, segment(custom, sample.plus(-OrbitalClock.MAX_LAG), OrbitalClock.MAX_LAG),
+                    segment(custom, sample, OrbitalClock.MAX_LEAD));
+        } else if (original.parent != null) {
+            parent = captured.get(parentId.orElseThrow());
+        }
+        Node node = new Node(parent, parent == null ? 1 : parent.depth + 1, motion);
+        captured.put(id, node);
+        return node;
+    }
+
+    private static SampledMotion segment(CustomMotion custom, Epoch sample, double span) {
+        TickTime ticks = TickTime.of(sample);
+        var p = new Vector3d(custom.provider.getPosition(custom.registry, ticks.ticks, ticks.partial));
+        var v = new Vector3d(custom.provider.getVelocity(custom.registry, ticks.ticks, ticks.partial));
+        TickTime end = TickTime.of(sample.plus(span));
+        var q = new Vector3d(custom.provider.getPosition(custom.registry, end.ticks, end.partial));
+        var w = new Vector3d(custom.provider.getVelocity(custom.registry, end.ticks, end.partial));
+        if (!p.isFinite() || !q.isFinite() || !v.isFinite() || !w.isFinite() || Math.max(v.length(), w.length()) > custom.speed || p.distance(q) > custom.speed * span + 8 * Math.ulp(Math.max(p.length(), q.length())))
+            throw new ArithmeticException("Invalid custom motion for " + custom.id);
+        return new SampledMotion(sample, span, p, v, q, w, custom.speed);
+    }
+
+    private record PiecewiseMotion(Epoch split, SampledMotion before, SampledMotion after) implements Motion {
+        public Vector3dc vector(TickTime t, boolean velocity) {
+            Epoch epoch = Epoch.ofTicks(t.ticks).plus(t.partial / 20);
+            return (epoch.compareTo(split) < 0 ? before : after).vector(t, velocity);
+        }
+        public double bound(Epoch from, Epoch to, boolean acceleration) {
+            return Math.max(before.bound(from, to, acceleration), after.bound(from, to, acceleration));
+        }
+    }
+
+    private record SampledMotion(Epoch origin, double span, Vector3dc p, Vector3dc v, Vector3dc q, Vector3dc w, double speed) implements Motion {
+        private Vector3d middleVelocity() {
+            return q.sub(p, new Vector3d()).mul(3 / span).sub(v).sub(w);
+        }
+
+        public Vector3dc vector(TickTime t, boolean velocity) {
+            double u = Math.max(0, Math.min(1, Epoch.ofTicks(t.ticks).plus(t.partial / 20).since(origin) / span));
+            double b = 1 - u;
+            if (velocity) return new Vector3d(v).mul(b * b).fma(2 * b * u, middleVelocity()).fma(u * u, w);
+            return new Vector3d(p).fma(u * u * (3 - 2 * u), q.sub(p, new Vector3d()))
+                    .fma(span * u * b * b, v).fma(-span * u * u * b, w);
+        }
+
+        public double bound(Epoch from, Epoch to, boolean acceleration) {
+            var middle = middleVelocity();
+            return Math.nextUp(acceleration ? 2 / span * Math.max(middle.distance(v), w.distance(middle))
+                    : Math.max(speed, Math.max(middle.length(), Math.max(v.length(), w.length()))));
+        }
+    }
+
+    public OrbitalSystem reachableDuringJump(CelestialOrbitalSnapshot captured, StateVector ship, Optional<String> owner,
+                                             Epoch from, Epoch to, Epoch publication) {
+        if (captured.system.bodies().size() != system.bodies().size()) throw new ArithmeticException("Incomplete ephemeris: jump uncertified");
+        Set<String> reachable = new HashSet<>();
+        owner.ifPresent(reachable::add);
+        double duration = Math.abs(to.since(from));
+        double bodyDuration = Math.max(Math.abs(publication.since(from)), Math.abs(publication.since(to)));
+        boolean changed;
+        do {
+            double acceleration = 0, parkingSpeed = 0;
+            for (String id : reachable) {
+                var body = system.body(id);
+                parkingSpeed = Math.max(parkingSpeed, declaredBound(id, false));
+                if (body.isPrimary()) acceleration = Math.max(acceleration, declaredBound(id, true)
+                        + body.mu() / (body.minimumRadius() * body.minimumRadius()));
+            }
+            double travel = duration * (ship.velocity().length() + parkingSpeed + 0.5 * acceleration * duration);
+            changed = false;
+            for (var body : system.bodies()) {
+                if (reachable.contains(body.id())) continue;
+                double radius = Math.max(body.minimumRadius(), body.arrivalRadius().orElse(0));
+                if (body.isPrimary()) radius = Math.max(radius, body.soi() * OrbitalSystem.EXIT_FACTOR);
+                double reach = radius + travel + declaredBound(body.id(), false) * bodyDuration;
+                double distance = ship.position().distance(captured.position(body.id(), publication));
+                if (distance > reach + Math.max(1e-5, 32 * Math.ulp(distance))) continue;
+                var member = body;
+                do {
+                    changed |= reachable.add(member.id());
+                    member = member.parent().map(system::body).orElse(null);
+                } while (member != null);
+            }
+        } while (changed);
+        return system.retaining(reachable);
+    }
+
+    private double declaredBound(String id, boolean acceleration) {
+        double sum = 0;
+        for (Node n = nodes.get(id); n != null; n = n.parent) {
+            double term = n.motion instanceof CustomMotion c ? (c.invalid.get() ? UNKNOWN : acceleration ? c.acceleration : c.speed)
+                    : n.motion.bound(Epoch.at(0), Epoch.at(0), acceleration);
+            sum = Math.nextUp(sum + term);
+        }
+        return sum;
     }
 
     public OrbitalSystem system() {
