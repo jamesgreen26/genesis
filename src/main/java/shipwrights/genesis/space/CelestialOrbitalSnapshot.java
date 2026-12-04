@@ -12,6 +12,7 @@ import shipwrights.genesis.space.orbit.OrbitalSystem;
 import shipwrights.genesis.space.travel.CelestialTravel;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,10 +30,22 @@ public final class CelestialOrbitalSnapshot implements CelestialMotion {
     private final OrbitalSystem system;
     private final Map<String, Node> nodes;
     private final List<String> warnings;
+    private final List<OrbitalSystem.Body> stationaryRoots;
 
     private CelestialOrbitalSnapshot(OrbitalSystem system, Map<String, Node> nodes, List<String> warnings) {
         this.system = system;
         this.nodes = Map.copyOf(nodes);
+        var candidates = system.bodies().stream().filter(body -> body.isPrimary() && body.parent().isEmpty()
+                        && nodes.get(body.id()).motion instanceof FixedMotion)
+                .sorted(Comparator.comparing(OrbitalSystem.Body::id)).toList();
+        List<OrbitalSystem.Body> accepted = new ArrayList<>();
+        for (var candidate : candidates) {
+            var conflict = candidates.stream().filter(other -> other != candidate && fixedCentre(candidate).distance(fixedCentre(other))
+                    <= candidate.soi() + other.soi()).findFirst();
+            if (conflict.isPresent()) warnings.add(candidate.id() + " overlaps " + conflict.get().id() + "; stationary ship gravity disabled for this root");
+            else accepted.add(candidate);
+        }
+        stationaryRoots = List.copyOf(accepted);
         this.warnings = List.copyOf(warnings);
     }
 
@@ -117,6 +130,14 @@ public final class CelestialOrbitalSnapshot implements CelestialMotion {
 
     public OrbitalSystem system() {
         return system;
+    }
+
+    public Optional<OrbitalSystem.Body> stationaryRootAt(Vector3dc position) {
+        return stationaryRoots.stream().filter(body -> fixedCentre(body).distance(position) <= body.soi()).findFirst();
+    }
+
+    public Vector3dc fixedCentre(OrbitalSystem.Body body) {
+        return new Vector3d(((FixedMotion) nodes.get(body.id()).motion).position);
     }
 
     public List<String> warnings() {

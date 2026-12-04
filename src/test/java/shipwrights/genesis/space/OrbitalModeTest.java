@@ -92,6 +92,7 @@ class OrbitalModeTest {
         OrbitalMode.setServerMode(registry, false);
         OrbitalMode.rebuild(registry, Set.of(), 1000);
         OrbitalMode.rebuild(registry, Set.of(), 1000);
+        OrbitalMode.startGravityIfEnabled(() -> calls.add("registered"));
         assertEquals(List.of(), calls);
         assertTrue(OrbitalMode.snapshot().isEmpty());
     }

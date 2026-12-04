@@ -73,6 +73,25 @@ class CelestialOrbitalSnapshotTest {
     }
 
     @Test
+    void overlappingStationaryRootsRejectGravityForBoth() {
+        fixed(STAR);
+        register(OTHER, new StaticTransformProvider(new Vector3d(1900, 0, 0), new Vector3d()));
+        var snapshot = build(500);
+        assertTrue(snapshot.stationaryRootAt(new Vector3d()).isEmpty());
+        assertTrue(snapshot.stationaryRootAt(new Vector3d(1900, 0, 0)).isEmpty());
+        assertTrue(snapshot.warnings().stream().anyMatch(s -> s.contains("stationary ship gravity disabled")));
+    }
+
+    @Test
+    void stationaryGravityStopsAtTheRootBoundary() {
+        fixed(STAR);
+        register(PLANET, orbit(STAR, 430, 1680, 0, 0));
+        var snapshot = build(500);
+        assertEquals(STAR.toString(), snapshot.stationaryRootAt(new Vector3d(1000, 0, 0)).orElseThrow().id());
+        assertTrue(snapshot.stationaryRootAt(new Vector3d(Math.nextUp(1000.0), 0, 0)).isEmpty());
+    }
+
+    @Test
     void relativeBoundsCancelSharedAncestorsAndCoverDenseSamples() {
         fixed(STAR);
         var planet = orbit(STAR, 430, 1680, 0.73, 67);

@@ -1,11 +1,14 @@
 package shipwrights.genesis.compat.vs;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.eventbus.api.IEventBus;
 import org.valkyrienskies.mod.api.ValkyrienSkies;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import org.valkyrienskies.mod.common.util.EntityDraggingInformation;
 import org.valkyrienskies.mod.common.util.IEntityDraggingInformationProvider;
+import shipwrights.genesis.config.GenesisServerConfig;
+import shipwrights.genesis.space.travel.CelestialTravel;
 import shipwrights.genesis.space.travel.CelestialTravelEvent;
 
 /// Genesis with Valkyrien Skies: ships travel between space and celestials' dimensions too (see {@link ShipTravel}),
@@ -20,6 +23,16 @@ public final class VsCompat {
         forgeBus.addListener(ShipTravel::onLevelTick);
         forgeBus.addListener(VsCompat::onCelestialTravel);
         ValkyrienSkies.api().getPhysTickEvent().on(ShipConnections::onPhysTick);
+    }
+
+    public static Runnable startGravity(MinecraftServer server) {
+        var integrator = ShipGravityStep.configured();
+        if (integrator == null) return null;
+        return CelestialTravel.space(server.overworld()).map(level -> {
+            var gravity = new ShipOrbitGravity(VSGameUtilsKt.getDimensionId(level), GenesisServerConfig.orbitalGravitySpeedCap(), integrator);
+            var listener = ValkyrienSkies.api().getPhysTickEvent().on(gravity::tick);
+            return (Runnable) listener::unregister;
+        }).orElse(null);
     }
 
     /// Entities aboard a ship only travel with it, never on their own

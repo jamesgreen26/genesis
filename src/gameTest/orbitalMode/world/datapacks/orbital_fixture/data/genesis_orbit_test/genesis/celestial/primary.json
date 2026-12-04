@@ -1,0 +1,12 @@
+{
+  "castsLight": false,
+  "castsShadows": false,
+  "size": 16,
+  "spaceGravity": 250,
+  "sphereOfInfluence": 72,
+  "transformProvider": {
+    "type": "genesis:static",
+    "position": [2000000, 0, 0],
+    "rotation": [0, 0, 0]
+  }
+}

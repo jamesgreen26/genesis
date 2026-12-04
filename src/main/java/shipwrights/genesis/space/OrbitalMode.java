@@ -13,6 +13,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
 import shipwrights.genesis.GenesisMod;
+import shipwrights.genesis.compat.Compat;
+import shipwrights.genesis.compat.vs.VsCompat;
 import shipwrights.genesis.config.GenesisServerConfig;
 import shipwrights.genesis.network.GenesisNetwork;
 import shipwrights.genesis.network.OrbitalModePacket;
@@ -27,6 +29,8 @@ public final class OrbitalMode {
     private static volatile Registry<Celestial> enabledServerRegistry;
     private static volatile Registry<Celestial> enabledClientRegistry;
     private static volatile CelestialOrbitalSnapshot snapshot;
+
+    private static Runnable stopGravity;
 
     private OrbitalMode() {
     }
@@ -67,6 +71,13 @@ public final class OrbitalMode {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         rebuild(event.getServer());
+        startGravityIfEnabled(() -> {
+            if (Compat.isVsLoaded()) stopGravity = VsCompat.startGravity(event.getServer());
+        });
+    }
+
+    static void startGravityIfEnabled(Runnable register) {
+        if (snapshot != null) register.run();
     }
 
     @SubscribeEvent
@@ -95,6 +106,10 @@ public final class OrbitalMode {
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
+        if (stopGravity != null) {
+            stopGravity.run();
+            stopGravity = null;
+        }
         clearServerMode();
     }
 }

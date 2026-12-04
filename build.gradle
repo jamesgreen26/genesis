@@ -40,7 +40,13 @@ legacyForge {
         }
         gameTestServer {
             type = "gameTestServer"
-            systemProperty 'forge.enabledGameTestNamespaces', 'genesis'
+            if (project.hasProperty('orbitalGravityGameTest')) {
+                gameDirectory = layout.buildDirectory.dir('orbital-gametest')
+                systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_test'
+            } else if (project.hasProperty('orbitalMeasurementGameTest')) {
+                gameDirectory = layout.buildDirectory.dir('orbit-measurement-gametest')
+                systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_measurements'
+            } else systemProperty 'forge.enabledGameTestNamespaces', 'genesis'
         }
     }
 
@@ -203,4 +209,18 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.runtimeClasspath
     }
+}
+if (project.hasProperty('orbitalGravityGameTest') || project.hasProperty('orbitalMeasurementGameTest')) {
+    def live = project.hasProperty('orbitalGravityGameTest')
+    def namespace = live ? 'genesis_orbit_test' : 'genesis_orbit_measurements'
+    def prepareFixture = tasks.register('prepareOrbitalGravityFixture', Copy) {
+        if (live) from 'src/gameTest/orbitalMode'
+        else from('src/gameTest/orbitalMode') { include 'world/datapacks/orbital_fixture/pack.mcmeta' }
+        from('src/main/resources/data/genesis/structures') {
+            include 'celestialtravelgametests.emptyplatform.nbt'
+            into "world/datapacks/orbital_fixture/data/${namespace}/structures"
+        }
+        into layout.buildDirectory.dir(live ? 'orbital-gametest' : 'orbit-measurement-gametest')
+    }
+    tasks.named('runGameTestServer') { dependsOn prepareFixture }
 }

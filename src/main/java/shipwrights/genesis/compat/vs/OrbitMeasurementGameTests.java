@@ -4,13 +4,36 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
-import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.compat.Compat;
 
-@GameTestHolder(GenesisMod.MOD_ID)
+@GameTestHolder("genesis_orbit_measurements")
 @PrefixGameTestTemplate(false)
 public class OrbitMeasurementGameTests {
     private static final String TEMPLATE = "celestialtravelgametests.emptyplatform";
+
+    @GameTest(template = TEMPLATE, batch = "isolated_free", timeoutTicks = 200000)
+    public static void isolatedFree(GameTestHelper helper) {
+        if (Compat.isVsLoaded()) OrbitMeasurementTestCases.isolated(helper, "FREE");
+        else helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "isolated_point", timeoutTicks = 200000)
+    public static void isolatedPoint(GameTestHelper helper) {
+        if (Compat.isVsLoaded()) OrbitMeasurementTestCases.isolated(helper, "POINT");
+        else helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "isolated_reference", timeoutTicks = 200000)
+    public static void isolatedReference(GameTestHelper helper) {
+        if (Compat.isVsLoaded()) OrbitMeasurementTestCases.isolated(helper, "REFERENCE");
+        else helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, batch = "reference_orbits", timeoutTicks = 2000000)
+    public static void orbitalReferenceGravity(GameTestHelper helper) {
+        if (Compat.isVsLoaded()) OrbitMeasurementTestCases.references(helper);
+        else helper.succeed();
+    }
 
     @GameTest(template = TEMPLATE, batch = "free_flight", timeoutTicks = 30000)
     public static void orbitalFreeFlight(GameTestHelper helper) {
