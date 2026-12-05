@@ -48,6 +48,7 @@ final class ShipOrbitGravity {
     private final ServerLevel level;
     private final String dimension;
     private final double cap;
+    final CoastTracking coast;
     private final Map<Long, ActiveOrbit> ships = new HashMap<>();
     private record Pending(Epoch epoch, OrbitJump.Landing landing, StateVector before, Integer revision, long issued, long gameIssued, long sourceSequence, double delta) {}
     private record Plan(LoadedServerShip ship, Pending pending, AABB box) {}
@@ -190,7 +191,7 @@ final class ShipOrbitGravity {
         }
     }
 
-    private synchronized boolean canStartJump(long id) { return !incidents.contains(id) && !barriers.containsKey(id) && !launches.containsKey(id) && !departed.contains(id); }
+    private synchronized boolean canStartJump(long id) { return !coast.owns(id) && !incidents.contains(id) && !barriers.containsKey(id) && !launches.containsKey(id) && !departed.contains(id); }
 
     private long publications, minimumCapture;
     private Set<Long> jumpEligible = Set.of();
@@ -231,6 +232,7 @@ final class ShipOrbitGravity {
         this.level = level;
         this.dimension = VSGameUtilsKt.getDimensionId(level);
         this.cap = cap;
+        this.coast = new CoastTracking(level,CoastLedger.get(level.getServer(),true));
         this.integrator = integrator;
     }
 
@@ -252,6 +254,7 @@ final class ShipOrbitGravity {
         boolean changeBase = false;
         synchronized (this) {
             publications++;
+            coast.update(snapshot,false,false,this);
             uncertified.entrySet().removeIf(e -> {
                 return publications >= e.getValue();
             });
@@ -422,6 +425,12 @@ final class ShipOrbitGravity {
                 || revision == 0 && body != launch.previous;
     }
 
+    synchronized void flushCoasts() { OrbitalMode.snapshot().ifPresent(s->coast.update(s,true,false,this)); }
+
+    synchronized boolean coastOwns(long id) { return coast.owns(id); }
+
+    synchronized boolean canCoast(Set<Long> ids) { return !jumping && !awaitingLandingClock && ids.stream().noneMatch(id->incidents.contains(id) || launches.containsKey(id) || teleports.containsKey(id) || barriers.containsKey(id)); }
+
     synchronized boolean departed(long id) { return departed.contains(id); }
 
     synchronized void tick(PhysTickEvent event) {
@@ -436,6 +445,7 @@ final class ShipOrbitGravity {
         Epoch epoch = interval.start();
         sequence++;
         var stepMotion = interval.motion(motion);
+        coast.acknowledge(world,revisions,ships);
         Set<Long> waiting = new HashSet<>();
         for (var entry : launches.entrySet()) {
             var body = world.getShipById(entry.getKey());
@@ -450,6 +460,7 @@ final class ShipOrbitGravity {
                 if (body.isStatic()) continue;
                 active.add(id);
                 physicsBodies.put(id, body);
+                if (coast.owns(id)) {coast.observeProjection(body,revisions==null?0:revisions.read(body));ships.remove(id);samples.remove(id);continue;}
                 if (incidents.contains(id) || departed.contains(id) || waiting.contains(id)) continue;
                 var launch = launches.get(id);
                 if (launch != null) {
@@ -493,6 +504,7 @@ final class ShipOrbitGravity {
                 }
                 var orbit = ships.computeIfAbsent(id, ignored -> new ActiveOrbit(null));
                 var actual = new StateVector(p, k.getVelocity());
+                coast.observe(body,epoch,sequence,orbit.primary(),revisions==null?0:revisions.read(body),publication.cycling(),interval.rate());
                 integrator.applyPatched(orbit, body, actual, activeSystem, stepMotion, epoch, cap, event.getDelta(),planes(body,event.getDelta(),interval));
                 if (orbit.safetyOverride() && warnedCap.add(id))
                     LogUtils.getLogger().warn("Surface safety takes precedence over the gravity speed cap for ship {}", id);
@@ -507,6 +519,7 @@ final class ShipOrbitGravity {
                 if (warned.add(id)) LogUtils.getLogger().warn("Skipping orbital gravity for ship {}: {}", id, failure.getMessage());
             }
         }
+        coast.finishFrame(sequence);
         physicsBodies.keySet().retainAll(active);
         ships.keySet().retainAll(active);
         samples.keySet().retainAll(active);

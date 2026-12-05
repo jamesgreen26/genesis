@@ -115,6 +115,7 @@ final class ShipTravel {
             if (seen.contains(ship.getId())) continue;
             Set<Long> ids = ShipConnections.group(dimension, ship.getId(), groundBodies);
             seen.addAll(ids);
+            if (gravity!=null && ids.stream().anyMatch(gravity::coastOwns)) continue;
             List<LoadedServerShip> group = loadedGroup(shipWorld, dimension, ids);
             if (group.isEmpty() || gravity != null && gravity.incident(ids)) continue;
 

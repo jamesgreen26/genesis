@@ -239,3 +239,31 @@ if (project.hasProperty('orbitalTravelGameTest') || project.hasProperty('orbital
     }
     tasks.named('runGameTestServer') { dependsOn prepareFixture }
 }
+
+if (project.hasProperty('orbitalLifecycleGameTest')) {
+    def stage = providers.gradleProperty('orbitalLifecycleStage').getOrElse('flight')
+    def fixture = layout.buildDirectory.dir(stage == 'defaultOff' ? 'orbital-lifecycle-default' : 'orbital-lifecycle-gametest')
+    legacyForge.runs.gameTestServer {
+        gameDirectory = fixture
+        systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_lifecycle'
+        systemProperty 'genesis.lifecycleStage', stage
+    }
+    def prepare = tasks.register('prepareOrbitalLifecycleFixture', Copy) {
+        if (stage == 'flight' || stage == 'off') {
+            from('src/gameTest/orbitalMode/defaultconfigs') {
+                include 'genesis-server.toml'
+                into 'world/serverconfig'
+                filter { line -> stage == 'off' ? line.replace('orbitalMechanics = true', 'orbitalMechanics = false') : line }
+            }
+            inputs.property('orbitalLifecycleStage',stage)
+        }
+        if (stage != 'defaultOff') from 'src/gameTest/orbitalMode'
+        else from('src/gameTest/orbitalMode') { include 'world/datapacks/orbital_fixture/pack.mcmeta' }
+        from('src/main/resources/data/genesis/structures') {
+            include 'celestialtravelgametests.emptyplatform.nbt'
+            into 'world/datapacks/orbital_fixture/data/genesis_orbit_lifecycle/structures'
+        }
+        into fixture
+    }
+    tasks.named('runGameTestServer') { dependsOn prepare }
+}

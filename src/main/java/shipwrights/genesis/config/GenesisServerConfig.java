@@ -3,6 +3,7 @@ package shipwrights.genesis.config;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 public final class GenesisServerConfig {
+    private static final ForgeConfigSpec.IntValue ORBITAL_PROJECTION_INTERVAL;
     private static final ForgeConfigSpec.BooleanValue ORBITAL_MECHANICS;
     private static final ForgeConfigSpec.DoubleValue ORBITAL_GRAVITY_SPEED_CAP;
     private static final ForgeConfigSpec.DoubleValue CUSTOM_CELESTIAL_SPEED_BOUND;
@@ -21,11 +22,15 @@ public final class GenesisServerConfig {
         CUSTOM_CELESTIAL_SPEED_BOUND = builder
                 .comment("Custom providers must honor this inertial speed limit (blocks/s) unless they supply their own bound; sampling cannot certify it")
                 .defineInRange("customCelestialSpeedBound", 1000.0, 0.0, Double.MAX_VALUE);
+        ORBITAL_PROJECTION_INTERVAL = builder.comment("Ticks between distant orbital ship projection updates")
+                .defineInRange("orbitalProjectionInterval", 5, 1, 200);
         SPEC = builder.build();
     }
 
     private GenesisServerConfig() {
     }
+
+    public static int orbitalProjectionInterval() { return ORBITAL_PROJECTION_INTERVAL.get(); }
 
     public static boolean orbitalMechanics() {
         return ORBITAL_MECHANICS.get();

@@ -71,6 +71,7 @@ public final class OrbitalMode {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         rebuild(event.getServer());
+        if (snapshot == null && Compat.isVsLoaded()) VsCompat.handBack(event.getServer());
         startGravityIfEnabled(() -> {
             if (Compat.isVsLoaded()) stopGravity = VsCompat.startGravity(event.getServer());
         });

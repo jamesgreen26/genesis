@@ -1,6 +1,7 @@
 package shipwrights.genesis.compat.vs;
 
 import net.minecraft.server.MinecraftServer;
+import com.mojang.logging.LogUtils;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -9,6 +10,10 @@ import org.valkyrienskies.mod.common.VSGameUtilsKt;
 import org.valkyrienskies.mod.common.util.EntityDraggingInformation;
 import org.valkyrienskies.mod.common.util.IEntityDraggingInformationProvider;
 import shipwrights.genesis.config.GenesisServerConfig;
+import shipwrights.genesis.space.Celestial;
+import shipwrights.genesis.space.CelestialOrbitalSnapshot;
+import java.util.stream.Collectors;
+import net.minecraft.resources.ResourceKey;
 import shipwrights.genesis.space.travel.CelestialTravel;
 import shipwrights.genesis.space.travel.CelestialTravelEvent;
 
@@ -32,6 +37,22 @@ public final class VsCompat {
         forgeBus.addListener(ShipTravel::onLevelTick);
         forgeBus.addListener(VsCompat::onCelestialTravel);
         ValkyrienSkies.api().getPhysTickEvent().on(ShipConnections::onPhysTick);
+    }
+
+    public static void flushCoasts() {
+        var gravity = gravityService;
+        if (gravity != null) gravity.flushCoasts();
+    }
+
+    public static void handBack(MinecraftServer server) {
+        var ledger = CoastLedger.get(server,false);
+        if (ledger == null || ledger.groups.isEmpty()) return;
+        var space = CelestialTravel.space(server.overworld()).orElseThrow();
+        var registry = server.registryAccess().registryOrThrow(Celestial.REGISTRY_KEY);
+        var dimensions = server.levelKeys().stream().filter(k->!k.equals(space.dimension())).map(ResourceKey::location).collect(Collectors.toSet());
+        var snapshot = CelestialOrbitalSnapshot.build(registry,dimensions,true,GenesisServerConfig.customCelestialSpeedBound());
+        new CoastTracking(space,ledger).update(snapshot,true,true,null);
+        if (!ledger.groups.isEmpty()) LogUtils.getLogger().error("Could not hand back quarantined orbital groups {}",ledger.groups.keySet());
     }
 
     public static Runnable startGravity(MinecraftServer server) {

@@ -56,6 +56,15 @@ public final class Epoch implements Comparable<Epoch> {
         return head + error;
     }
 
+    public double remainder() { return low; }
+
+    public static Epoch restore(double high, double low) {
+        if (!Double.isFinite(high) || !Double.isFinite(low)) throw new IllegalArgumentException("Invalid saved epoch");
+        Epoch value = normalized(high, low);
+        if (value.high != high || value.low != low) throw new IllegalArgumentException("Noncanonical saved epoch");
+        return value;
+    }
+
     public double approximate() {
         return high;
     }
