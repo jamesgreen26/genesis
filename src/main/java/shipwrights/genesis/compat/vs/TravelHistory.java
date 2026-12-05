@@ -8,6 +8,7 @@ import org.joml.Vector3dc;
 import org.joml.primitives.AABBd;
 import org.valkyrienskies.core.api.events.PhysTickEvent;
 import org.valkyrienskies.core.api.ships.LoadedServerShip;
+import org.valkyrienskies.core.api.ships.ServerShip;
 import org.valkyrienskies.core.impl.api.LoadedServerShipInternal;
 import org.valkyrienskies.core.internal.world.VsiPhysLevel;
 import shipwrights.genesis.space.math.OBB;
@@ -31,7 +32,7 @@ final class TravelHistory {
     }
 
     record Shape(OBB bounds, Vector3dc offset) {
-        static Shape of(LoadedServerShip ship) {
+        static Shape of(ServerShip ship) {
             var transform = ship.getTransform();
             var box = ship.getShipAABB() == null ? OBB.fromAABB(ship.getWorldAABB()) : OBB.fromShip(ship.getShipAABB(), ship.getShipToWorld());
             var offset = transform.getShipToWorldRotation().transformInverse(box.center().sub(transform.getPositionInWorld(), new Vector3d()));

@@ -22,6 +22,7 @@ public final class ActiveOrbit {
 
     private String primary;
     private StateVector globalReference, previousFrame;
+    private Vector3dc previousPosition;
     private boolean initialized;
     private boolean rebased;
 
@@ -40,6 +41,7 @@ public final class ActiveOrbit {
         globalReference = landing.global();
         initialized = true;
         previousFrame = null;
+        previousPosition = null;
         predictedVelocity = globalReference.velocity();
         epoch = time;
         clearResiduals();
@@ -177,7 +179,9 @@ public final class ActiveOrbit {
         StateVector localReference = reference;
         rebased = false;
         if (predictedVelocity != null) actual.velocity().sub(predictedVelocity, discrepancy);
-        if (!initialized || globalReference == null || globalReference.position().distance(actual.position()) > REBASE_DISTANCE) {
+        boolean held = actual.velocity().lengthSquared() > 0 && actual.position().equals(previousPosition);
+        previousPosition = actual.position();
+        if (held || !initialized || globalReference == null || globalReference.position().distance(actual.position()) > REBASE_DISTANCE) {
             rebased = true;
             frame = system.primaryAfterRebase(actual.position(), start, motion, frame);
             reference = actual;

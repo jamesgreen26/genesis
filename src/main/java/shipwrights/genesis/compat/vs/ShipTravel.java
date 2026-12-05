@@ -115,7 +115,7 @@ final class ShipTravel {
             if (seen.contains(ship.getId())) continue;
             Set<Long> ids = ShipConnections.group(dimension, ship.getId(), groundBodies);
             seen.addAll(ids);
-            if (gravity!=null && ids.stream().anyMatch(gravity::coastOwns)) continue;
+            if (ids.stream().anyMatch(VsCompat::releasing) || gravity!=null && ids.stream().anyMatch(gravity::coastOwns)) continue;
             List<LoadedServerShip> group = loadedGroup(shipWorld, dimension, ids);
             if (group.isEmpty() || gravity != null && gravity.incident(ids)) continue;
 
@@ -194,8 +194,8 @@ final class ShipTravel {
         }
     }
 
-    private void arrive(ServerLevel space, CelestialTravel.Destination destination, LoadedServerShip ship,
-                               List<LoadedServerShip> group, Step step, OBB contact, Map<Long, TravelHistory.Pose> poses) {
+    record ArrivalPlacement(Vector3dc reference,Vector3dc target,Quaterniondc rotation) {}
+    static ArrivalPlacement landingPlacement(CelestialTravel.Destination destination,List<LoadedServerShip> group,Map<Long,TravelHistory.Pose> poses){
         AABBd bounds = bounds(group, poses);
         Vector3d reference = bounds.center(new Vector3d());
         CelestialTravel.Crossing crossing = CelestialTravel.intoDimension(destination.placement(), reference, 0);
@@ -210,8 +210,22 @@ final class ShipTravel {
         Vector3d target = new Vector3d(crossing.position().x, CelestialTravel.arrivalHeight() - top,
                 crossing.position().z);
 
-        move(space, destination.level(), destination.id(), CelestialTravelEvent.Direction.TO_CELESTIAL, ship, group,
-                reference, target, crossing.rotation(), step, contact, poses);
+        return new ArrivalPlacement(reference,target,crossing.rotation());
+    }
+    enum Outcome { COMMITTED, HELD, INCIDENT }
+
+    static Outcome catchUp(ServerLevel space,CelestialTravel.Destination destination,List<LoadedServerShip> group,Step step,Map<Long,TravelHistory.Pose> poses){
+        var lead=group.get(0);var shape=TravelHistory.Shape.of(lead).at(poses.get(lead.getId()));
+        return INSTANCE.arrive(space,destination,lead,group,step,shape,poses);
+    }
+    private Outcome arrive(ServerLevel space, CelestialTravel.Destination destination, LoadedServerShip ship,
+                               List<LoadedServerShip> group, Step step, OBB contact, Map<Long, TravelHistory.Pose> poses) {
+        var landing=landingPlacement(destination,group,poses);
+        var service=VsCompat.gravityService;
+        if(service!=null && !service.coast.landingReady(group,destination.level(),landing,poses)){
+            hold(space,group,destination.id(),destination.placement().obb(),step);return Outcome.HELD;}
+        return move(space, destination.level(), destination.id(), CelestialTravelEvent.Direction.TO_CELESTIAL, ship, group,
+                landing.reference, landing.target, landing.rotation, step, contact, poses);
     }
 
     private void tickOnCelestial(ServerLevel level, Celestial celestial, LoadedServerShip ship,
@@ -240,7 +254,7 @@ final class ShipTravel {
 
     /// Moves {@code group}, and the entities aboard its ships, from {@code from} to {@code to}, turning them by
     /// {@code rotation} about {@code reference} and putting {@code reference} at {@code target}
-    private void move(ServerLevel from, ServerLevel to, ResourceLocation celestial,
+    private Outcome move(ServerLevel from, ServerLevel to, ResourceLocation celestial,
                              CelestialTravelEvent.Direction direction, LoadedServerShip ship,
                              List<LoadedServerShip> group, Vector3dc reference, Vector3dc target,
                              Quaterniondc rotation, Step step, OBB contact, Map<Long, TravelHistory.Pose> poses) {
@@ -259,11 +273,11 @@ final class ShipTravel {
         }
 
         ShipOrbitGravity gravity = OrbitalMode.enabled(registry) ? VsCompat.gravityService : null;
-        if (gravity != null && gravity.incident(ids)) return;
+        if (gravity != null && gravity.incident(ids)) return Outcome.INCIDENT;
         boolean cooling = gravity != null && gravity.cooling(ids);
         boolean denied = cooling || MinecraftForge.EVENT_BUS.post(new CelestialShipTravelEvent(ship, Set.copyOf(ids), celestial,
                 direction, from, to));
-        if (denied && gravity == null) return;
+        if (denied && gravity == null) return Outcome.HELD;
         // Found before anything moves, while they're still where they were
         List<Entity> inShipyards = new ArrayList<>();
         List<Entity> standingOn = new ArrayList<>();
@@ -289,7 +303,7 @@ final class ShipTravel {
                 if (!cooling) gravity.retry(ids);
                 hold(from,group,launch ? null : celestial,placement.obb(),step);
             }
-            return;
+            return Outcome.HELD;
         }
 
         // ZPS keeps its reactors and rooms per dimension, by position, so they're taken out before the blocks go, while
@@ -311,7 +325,7 @@ final class ShipTravel {
         GridTransfer.Cargo cargo = null;
         boolean attaching = false;
         synchronized (gravity == null ? group : gravity) {
-            if (gravity != null && gravity.incident(ids)) return;
+            if (gravity != null && gravity.incident(ids)) return Outcome.INCIDENT;
             try {
                 cargo = GridTransfer.detach(from, GridTransfer.Region.chunks(
                         chunk -> group.stream().anyMatch(member -> member.getChunkClaim().contains(chunk.x, chunk.z))));
@@ -370,6 +384,7 @@ final class ShipTravel {
                     cargo.attach(to, BlockPos.ZERO);
                     for (var member : group) gravity.crossed(member, celestial.toString(), launch, ids);
                 }
+                return Outcome.COMMITTED;
             } catch (RuntimeException failure) {
                 if (gravity == null) throw failure;
                 var recovery = new IllegalStateException("Incomplete travel compensation");
@@ -408,10 +423,12 @@ final class ShipTravel {
                     hold(from,group,launch ? null : celestial,placement.obb(),step);
                     gravity.retry(ids);
                     LogUtils.getLogger().warn("Restored travel group {} after failed transfer", ids, failure);
+                    return Outcome.HELD;
                 } catch (RuntimeException problem) {
                     failure.addSuppressed(problem);
                     gravity.block(ids);
                     LogUtils.getLogger().error("Travel group {} requires recovery; source {}, destination {}", ids, from.dimension(), to.dimension(), failure);
+                    return Outcome.INCIDENT;
                 }
             }
         }

@@ -63,6 +63,27 @@ public final class OrbitalSystem {
         return new OrbitalSystem(copy, roots, report.warnings());
     }
 
+    public OrbitalSystem expandedArrivals(double hull) {
+        if(hull==0)return this;
+        Map<String,Body> copy=new LinkedHashMap<>();
+        for(var b:bodies.values())copy.put(b.id,new Body(b.id,b.parent,b.mu,b.soi,b.minimumRadius,b.depth,b.isPrimary,b.authoredSoi,
+                b.arrivalRadius.isPresent()?OptionalDouble.of(b.arrivalRadius.getAsDouble()+hull):OptionalDouble.empty()));
+        return new OrbitalSystem(copy,rootIds,report.warnings());
+    }
+
+    public double accelerationBound(CelestialMotion motion, Epoch from, Epoch to) {
+        double result=0;
+        for(var body:bodies.values()) {
+            if(!body.isPrimary())continue;
+            if(!(body.minimumRadius()>0))return Double.POSITIVE_INFINITY;
+            double gravity=body.mu()/Math.pow(body.minimumRadius(),2);
+            double frame=motion.relativeAccelerationBound(body.id(),Optional.empty(),from,to);
+            if(!(frame>=0) || !Double.isFinite(frame))return Double.POSITIVE_INFINITY;
+            result=Math.max(result,gravity+frame);
+        }
+        return Math.nextUp(result);
+    }
+
     public OrbitalSystem activeTravel(double arrivalDistance) {
         if (bodies.values().stream().noneMatch(b -> b.arrivalRadius.isPresent())) return this;
         Map<String, Body> copy = new LinkedHashMap<>();

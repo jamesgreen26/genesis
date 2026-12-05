@@ -175,7 +175,11 @@ public record OBB(AABBdc localAabb, Quaterniondc orientation, Vector3dc center) 
     /**
      * Checks if this OBB overlaps with another OBB using the Separating Axis Theorem.
      */
-    public boolean overlapsWith(OBB other) {
+    public boolean overlapsWith(OBB other) { return overlaps(other,false); }
+
+    public boolean overlapsInterior(OBB other) { return overlaps(other,true); }
+
+    private boolean overlaps(OBB other, boolean interior) {
         Vector3d[] axesA = new Vector3d[3];
         Vector3d[] axesB = new Vector3d[3];
 
@@ -184,12 +188,13 @@ public record OBB(AABBdc localAabb, Quaterniondc orientation, Vector3dc center) 
 
         Vector3d centerDelta = new Vector3d(other.center).sub(this.center);
 
+        double threshold = interior ? 0 : Double.MIN_VALUE;
         // Test face normals of both boxes
         for (int i = 0; i < 3; i++) {
-            if (axisDistance(axesA[i], centerDelta, this.localAabb, other.localAabb, axesA, axesB) > 0) {
+            if (axisDistance(axesA[i], centerDelta, this.localAabb, other.localAabb, axesA, axesB) >= threshold) {
                 return false;
             }
-            if (axisDistance(axesB[i], centerDelta, this.localAabb, other.localAabb, axesA, axesB) > 0) {
+            if (axisDistance(axesB[i], centerDelta, this.localAabb, other.localAabb, axesA, axesB) >= threshold) {
                 return false;
             }
         }
@@ -201,7 +206,7 @@ public record OBB(AABBdc localAabb, Quaterniondc orientation, Vector3dc center) 
                 if (axis.lengthSquared() < 1e-10) continue;
                 axis.normalize();
 
-                if (axisDistance(axis, centerDelta, this.localAabb, other.localAabb, axesA, axesB) > 0) {
+                if (axisDistance(axis, centerDelta, this.localAabb, other.localAabb, axesA, axesB) >= threshold) {
                     return false;
                 }
             }

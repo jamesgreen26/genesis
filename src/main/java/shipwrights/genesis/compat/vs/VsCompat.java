@@ -4,6 +4,9 @@ import net.minecraft.server.MinecraftServer;
 import com.mojang.logging.LogUtils;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import org.valkyrienskies.mod.api.ValkyrienSkies;
 import org.valkyrienskies.mod.common.VSGameUtilsKt;
@@ -21,11 +24,43 @@ import shipwrights.genesis.space.travel.CelestialTravelEvent;
 /// taking along the ships joined to them and the entities aboard. Only reached when Valkyrien Skies is loaded (see
 /// {@link shipwrights.genesis.compat.Compat}), so this package alone may use its classes
 public final class VsCompat {
-
     static volatile ShipOrbitGravity gravityService;
 
-    private VsCompat() {
+    private static Handback drainer;
+    static CoastTracking tracking() {
+        return drainer != null ? drainer.tracker : gravityService == null ? null : gravityService.coast;
     }
+    static boolean releasing(long id) {
+        return drainer != null && drainer.tracker.owns(id);
+    }
+
+    private record Handback(
+            MinecraftServer server, CoastTracking tracker, CoastLedger ledger, CelestialOrbitalSnapshot snapshot) {
+        @SubscribeEvent
+        public void tick(TickEvent.ServerTickEvent event) {
+            if (event.phase == TickEvent.Phase.START && event.getServer() == server) drain();
+        }
+        @SubscribeEvent
+        public void stopped(ServerStoppedEvent event) {
+            if (event.getServer() == server) close();
+        }
+        void drain() {
+            tracker.update(snapshot, false, true, null);
+            if (ledger.groups.isEmpty()) {
+                LogUtils.getLogger().info("Orbital handback complete");
+                ledger.removeAfterHandback(server);
+                close();
+            } else if (server.getTickCount() % 100 == 0)
+                LogUtils.getLogger().info("Orbital handback pending: {}", tracker.status());
+        }
+        void close() {
+            tracker.close();
+            MinecraftForge.EVENT_BUS.unregister(this);
+            if (drainer == this) drainer = null;
+        }
+    }
+
+    private VsCompat() {}
 
     public static Iterable<? extends Entity> dragCandidates(Iterable<? extends Entity> entities) {
         var service = gravityService;
@@ -45,14 +80,20 @@ public final class VsCompat {
     }
 
     public static void handBack(MinecraftServer server) {
-        var ledger = CoastLedger.get(server,false);
+        var ledger = CoastLedger.get(server, false);
         if (ledger == null || ledger.groups.isEmpty()) return;
         var space = CelestialTravel.space(server.overworld()).orElseThrow();
         var registry = server.registryAccess().registryOrThrow(Celestial.REGISTRY_KEY);
-        var dimensions = server.levelKeys().stream().filter(k->!k.equals(space.dimension())).map(ResourceKey::location).collect(Collectors.toSet());
-        var snapshot = CelestialOrbitalSnapshot.build(registry,dimensions,true,GenesisServerConfig.customCelestialSpeedBound());
-        new CoastTracking(space,ledger).update(snapshot,true,true,null);
-        if (!ledger.groups.isEmpty()) LogUtils.getLogger().error("Could not hand back quarantined orbital groups {}",ledger.groups.keySet());
+        var dimensions = server.levelKeys()
+                                 .stream()
+                                 .filter(k -> !k.equals(space.dimension()))
+                                 .map(ResourceKey::location)
+                                 .collect(Collectors.toSet());
+        var snapshot = CelestialOrbitalSnapshot.build(
+                registry, dimensions, true, GenesisServerConfig.customCelestialSpeedBound());
+        drainer = new Handback(server, new CoastTracking(space, ledger, true), ledger, snapshot);
+        MinecraftForge.EVENT_BUS.register(drainer);
+        drainer.drain();
     }
 
     public static Runnable startGravity(MinecraftServer server) {
@@ -72,6 +113,7 @@ public final class VsCompat {
             });
             return (Runnable) () -> {
                 listener.unregister();
+                gravity.coast.close();
                 gravityService = null;
                 MinecraftForge.EVENT_BUS.unregister(gravity);
             };

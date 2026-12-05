@@ -49,6 +49,10 @@ final class ShipConnections {
         CONNECTIONS.put(level.getDimension(), Map.copyOf(published));
     }
 
+    static boolean joined(String dimension, long shipId) {
+        return CONNECTIONS.getOrDefault(dimension, Map.of()).containsKey(shipId);
+    }
+
     /// {@code shipId} and every ship joined to it, directly or through others, first, and {@link #ANCHOR} if any of
     /// them is held to the world
     static Set<Long> group(String dimension, long shipId, Collection<Long> groundBodyIds) {

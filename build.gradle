@@ -242,7 +242,7 @@ if (project.hasProperty('orbitalTravelGameTest') || project.hasProperty('orbital
 
 if (project.hasProperty('orbitalLifecycleGameTest')) {
     def stage = providers.gradleProperty('orbitalLifecycleStage').getOrElse('flight')
-    def fixture = layout.buildDirectory.dir(stage == 'defaultOff' ? 'orbital-lifecycle-default' : 'orbital-lifecycle-gametest')
+    def fixture = layout.buildDirectory.dir(stage in ['corridors','corridorRestart'] ? 'orbital-lifecycle-corridors' : stage in ['scenarios','groups','pair','boundary','fleet'] ? 'orbital-lifecycle-'+stage : stage == 'defaultOff' ? 'orbital-lifecycle-default' : 'orbital-lifecycle-gametest')
     legacyForge.runs.gameTestServer {
         gameDirectory = fixture
         systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_lifecycle'

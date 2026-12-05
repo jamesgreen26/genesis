@@ -38,6 +38,12 @@ final class OrbitalLifecycleTestCases {
         var server = level.getServer();
         var world = VSGameUtilsKt.getShipObjectWorld(level);
         var stage = System.getProperty("genesis.lifecycleStage", "flight");
+        if(stage.equals("corridors") || stage.equals("corridorRestart")){CoastCorridorTestCases.run(h,level,stage.equals("corridorRestart"));return;}
+        if(stage.equals("fleet")){CoastFleetTestCases.run(h,level);return;}
+        if(stage.equals("boundary")){CoastBoundaryTestCases.run(h,level);return;}
+        if(stage.equals("pair")){CoastPairTestCases.run(h,level);return;}
+        if(stage.equals("groups")){CoastGroupTestCases.run(h,level);return;}
+        if(stage.equals("scenarios")){CoastScenarioTestCases.run(h,level);return;}
         var marker = Path.of("coast-checkpoint.txt");
         var ledger = CoastLedger.get(server, false);
         if (stage.equals("defaultOff")) {
@@ -52,8 +58,23 @@ final class OrbitalLifecycleTestCases {
             var s = world.getAllShips().getById(id);
             h.assertTrue(s != null, "Lost VS ship on restart");
             boolean off = stage.equals("off");
-            h.assertTrue(
-                    off ? VsCompat.gravityService == null && ledger.groups.isEmpty() : VsCompat.gravityService.coastOwns(id),
+            if (off) {
+                h.startSequence().thenWaitUntil(() -> {
+                    if (VsCompat.gravityService != null) throw new IllegalStateException("Mode-off gravity still running");
+                    var remaining = CoastLedger.get(server,false);
+                    if (remaining != null && !remaining.groups.isEmpty()) {
+                        for (var g : remaining.groups.values()) for (var m : g.members())
+                            if (!VsCompat.releasing(m.id())) throw new IllegalStateException("Lost handback protection");
+                        h.fail("handback still in progress");
+                    }
+                    h.assertTrue(remaining == null && VsCompat.tracking() == null,"Empty handback retained ledger or tracker");
+                    var expected = new Vector3d(Double.parseDouble(line[2]),Double.parseDouble(line[3]),Double.parseDouble(line[4]));
+                    double elapsed = (level.dayTime() - Long.parseLong(line[1])) / 20.0;
+                    h.assertTrue(s.getTransform().getPositionInWorld().distance(expected) <= 50 * (Math.abs(elapsed) + 0.10), "Off handback exceeded elapsed motion");
+                }).thenSucceed();
+                return;
+            }
+            h.assertTrue(VsCompat.gravityService.coastOwns(id),
                     "Wrong owner after restart: " + stage);
             var expected =
                     new Vector3d(Double.parseDouble(line[2]), Double.parseDouble(line[3]), Double.parseDouble(line[4]));

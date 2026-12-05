@@ -3,7 +3,6 @@ package shipwrights.genesis.compat.vs;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameRules;
-import net.minecraft.world.phys.AABB;
 import org.valkyrienskies.core.api.ships.LoadedServerShip;
 import org.valkyrienskies.core.impl.api.LoadedServerShipInternal;
 import shipwrights.genesis.space.orbit.ClockedMotion;
@@ -51,7 +50,7 @@ final class ShipOrbitGravity {
     final CoastTracking coast;
     private final Map<Long, ActiveOrbit> ships = new HashMap<>();
     private record Pending(Epoch epoch, OrbitJump.Landing landing, StateVector before, Integer revision, long issued, long gameIssued, long sourceSequence, double delta) {}
-    private record Plan(LoadedServerShip ship, Pending pending, AABB box) {}
+    private record Plan(LoadedServerShip ship, Pending pending, OrbitPlacement.Corridor corridor) {}
     private boolean jumping;
     private final OrbitalClock.Jumps requests = new OrbitalClock.Jumps();
     private final TeleportRevision revisions = TeleportRevision.resolve();
@@ -172,6 +171,14 @@ final class ShipOrbitGravity {
     synchronized boolean cooling(Set<Long> ids) { return ids.stream().anyMatch(retries::containsKey); }
     private final SurfaceShips departed = new SurfaceShips();
 
+    synchronized void resetCoastEncounter(long id) {
+        if (!coast.owns(id)) return;
+        barriers.remove(id);
+        cleared.remove(id);
+        retries.remove(id);
+        uncertified.remove(id);
+    }
+
     synchronized boolean canTravel(Set<Long> ids) {
         return !jumping && !awaitingLandingClock && ids.stream().noneMatch(id -> barriers.containsKey(id) || teleports.containsKey(id) || launches.containsKey(id));
     }
@@ -186,12 +193,13 @@ final class ShipOrbitGravity {
             launches.put(id, new Launch(((LoadedServerShipInternal) ship).getShipTeleportId(), body,
                     new StateVector(ship.getTransform().getPositionInWorld(), ship.getVelocity()), physicsBodies.get(id), publications, Set.copyOf(ids)));
         } else {
+            coast.landed(ids);
             departed.landed(id);
             launches.remove(id);
         }
     }
 
-    private synchronized boolean canStartJump(long id) { return !coast.owns(id) && !incidents.contains(id) && !barriers.containsKey(id) && !launches.containsKey(id) && !departed.contains(id); }
+    private synchronized boolean canStartJump(long id) { return !coast.owns(id) && coast.yardMisses(id)==0 && !incidents.contains(id) && !barriers.containsKey(id) && !launches.containsKey(id) && !departed.contains(id); }
 
     private long publications, minimumCapture;
     private Set<Long> jumpEligible = Set.of();
@@ -351,12 +359,17 @@ final class ShipOrbitGravity {
         var previous = job.previous();
         var next = job.next();
         double delta = Epoch.ofTicks(next.day()).since(Epoch.ofTicks(previous.day()));
+        var processed=new HashSet<Long>();
         for (var ship : world.getLoadedShips()) {
-            if (!dimension.equals(ship.getChunkClaimDimension()) || ship.isStatic()) continue;
+            if (!dimension.equals(ship.getChunkClaimDimension()) || ship.isStatic() || coast.owns(ship.getId()) || !processed.add(ship.getId())) continue;
             long id = ship.getId();
+            var joined=ShipConnections.group(dimension,id,world.getDimensionToGroundBodyIdImmutable().values());
+            if(joined.size()!=1){
+                processed.addAll(joined);
+                synchronized(this){for(var member:joined){var at=samples.get(member);if(at!=null)rejections.put(member,new Rejection("Connected group held at source",at.sequence(),at.actual()));}}
+                LogUtils.getLogger().warn("Holding connected group {} at source for clock jump",joined);continue;
+            }
             try {
-                if (ShipConnections.group(dimension, id, world.getDimensionToGroundBodyIdImmutable().values()).size() != 1)
-                    throw new IllegalArgumentException("Connected group destination not certified");
                 Pending pending;
                 synchronized (this) { pending = teleports.get(id); }
                 if (pending != null || !canStartJump(id)) throw new IllegalArgumentException("Previous teleport unacknowledged");
@@ -374,10 +387,12 @@ final class ShipOrbitGravity {
                 var authored = OrbitalFrame.global(rel, owner, snapshot, from);
                 var landing = OrbitJump.landing(system, snapshot.system(), snapshot, owner, authored, from, to);
                 if (!next.cycling()) landing = landing.frozen(snapshot, to);
-                AABB box = JumpPlacement.destination(ship, landing.global().position());
-                if (!JumpPlacement.clear(level, ship, box) || plans.stream().anyMatch(plan -> plan.box.intersects(box)))
+                var corridor=landing.parked()?null:OrbitPlacement.certify(delta,system.accelerationBound(snapshot,from,to),OrbitPlacement.hullRadius(ship),
+                        span -> OrbitJump.landing(system,snapshot.system(),snapshot,owner,authored,from,from.plus(span)).global().position(),
+                        box -> coast.jumpClear(id,dimension,box,level.getGameTime(),level.getGameTime()+1));
+                if(corridor==null || plans.stream().anyMatch(plan->plan.corridor.conflicts(corridor)))
                     throw new IllegalArgumentException("Destination hull obstructed or unloaded");
-                plans.add(new Plan(ship, new Pending(to, landing, actual, null, at.sequence, publications, at.sequence, delta), box));
+                plans.add(new Plan(ship, new Pending(to, landing, actual, null, at.sequence, publications, at.sequence, delta), corridor));
             } catch (RuntimeException failure) {
                 synchronized (this) {
                     var sample = samples.remove(id);
@@ -393,7 +408,7 @@ final class ShipOrbitGravity {
             try {
                 if (!(ship instanceof LoadedServerShipInternal internal)) throw new IllegalStateException("Missing game teleport revision");
                 if (ShipConnections.group(dimension, ship.getId(), world.getDimensionToGroundBodyIdImmutable().values()).size() != 1
-                        || !JumpPlacement.clear(level, ship, JumpPlacement.destination(ship, target.position())))
+                        || plan.corridor.cells().stream().anyMatch(box->!coast.jumpClear(ship.getId(),dimension,box,level.getGameTime(),level.getGameTime()+1)))
                     throw new IllegalArgumentException("Destination or connections changed");
                 int before = internal.getShipTeleportId();
                 synchronized (this) {

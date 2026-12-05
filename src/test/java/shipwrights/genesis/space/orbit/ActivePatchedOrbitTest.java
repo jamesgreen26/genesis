@@ -45,6 +45,20 @@ class ActivePatchedOrbitTest {
     }
 
     @Test
+    void heldNativeBodyAccumulatesNoTrackingImpulse() {
+        var motion = new ClockedMotion(MOTION, ZERO, 0);
+        var state = new StateVector(new Vector3d(144, 0, 0), new Vector3d(0, 0, 20));
+        var one = ((PropagationResult.Success) KeplerPropagator.propagate(6400,
+                new StateVector(new Vector3d(16, 0, 0), state.velocity()), DT)).state();
+        var orbit = new ActiveOrbit(null);
+        for (int i = 0; i < 600; i++) {
+            var kick = orbit.stepPatched(state, SYSTEM, motion, ZERO.plus(i * DT), 400, DT, 0.5625);
+            assertEquals(0, one.velocity().distance(new Vector3d(state.velocity()).add(kick)), 1e-11);
+            assertEquals(0, one.position().distance(orbit.reference().position()), 1e-11);
+        }
+    }
+
+    @Test
     void continuousHandoffsMatchOneShotReferenceInBothDirections() {
         for (boolean entering : new boolean[]{false, true}) {
             var motion = new ClockedMotion(MOTION, ZERO, 0);
