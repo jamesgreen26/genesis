@@ -131,6 +131,11 @@ public final class CelestialOrbitalSnapshot implements CelestialMotion {
         return new CelestialOrbitalSnapshot(system, nodes, warnings);
     }
 
+    public Optional<CelestialOrbitalSnapshot> forecastMotion() {
+        return nodes.values().stream().allMatch(n -> n.motion instanceof FixedMotion || n.motion instanceof OrbitMotion)
+                ? Optional.of(this) : Optional.empty();
+    }
+
     public CelestialOrbitalSnapshot physicsMotion(Epoch sample, boolean cycling) {
         if (cycling && nodes.values().stream().noneMatch(n -> n.motion instanceof CustomMotion)) return this;
         Map<String, Node> captured = new HashMap<>();

@@ -1,6 +1,8 @@
 package shipwrights.genesis.space.orbit;
 
 import org.joml.Vector3d;
+import org.joml.Quaterniond;
+import shipwrights.genesis.space.math.OBB;
 import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +62,33 @@ class PatchedConicPropagatorTest {
     };
 
     private static final StateVector TRANSFER = new StateVector(new Vector3d(3200, 350, 80), new Vector3d(200, 2, 0));
+
+    @Test
+    void navigationMarkersMatchIndependentMovingFrameReplay() {
+        var seed = new NavigationSeed(1, 1, 1, Epoch.at(0), true, Optional.of(PLANET), TRANSFER);
+        var shape = new NavigationForecast.Shape(OBB.createCube(1, new Quaterniond(), new Vector3d()), new Vector3d(), new Quaterniond(), new Vector3d());
+        var path = NavigationForecast.predict(SYSTEM, CENTERS, seed, shape, List.of(), PLANET_SOI, () -> false);
+        var expected = referenceTransfer().switches();
+        assertTrue(path.markers().size() >= expected.size(), path::toString);
+        for (int i = 0; i < expected.size(); i++) {
+            assertEquals(List.of(ENTRY, EXIT, EXIT).get(i), path.markers().get(i).kind());
+            assertEquals(expected.get(i), path.points().get(path.markers().get(i).point()).time(), .05);
+        }
+    }
+
+    @Test
+    void navigationArrivalUsesCubeFaceNotBoundingSphere() {
+        var seed = new NavigationSeed(1, 1, 1, Epoch.at(0), true, Optional.empty(), new StateVector(new Vector3d(-100,0,0),new Vector3d(52,-1,3)));
+        var q = new Quaterniond(); var zero = new Vector3d();
+        var ship = new NavigationForecast.Shape(OBB.createCube(4,q,zero), zero,q,zero);
+        var cube = new NavigationForecast.Shape(OBB.createCube(20,q,zero), zero,q,zero);
+        var path = NavigationForecast.predict(OrbitalSystem.builder().build(), CENTERS, seed, ship,
+                List.of(new NavigationForecast.Destination(ROOT,cube)), 200, () -> false);
+        assertEquals(1,path.markers().size(),path::toString);
+        var marker = path.markers().get(0);
+        assertEquals(EventFinder.Kind.ARRIVAL,marker.kind());
+        assertEquals((100-10-2-32)/50d,path.points().get(marker.point()).time(),.05);
+    }
 
     @Test
     void movingMoonTransferMatchesDirectPatchedRk4AcrossThreeEvents() {

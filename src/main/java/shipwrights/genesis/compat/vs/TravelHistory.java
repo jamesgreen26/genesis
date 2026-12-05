@@ -76,7 +76,9 @@ final class TravelHistory {
                     new Vector3d(t.getShipToWorldScaling()),new Vector3d(t.getPositionInShip()));
         }
     }
-    record Frame(Step clock, double dt, Map<Long, Pose> poses, Map<Long, Hull> hulls) {}
+    record Frame(Step clock, double dt, Map<Long, Pose> poses, Map<Long, Hull> hulls, long sequence) {
+        Frame(Step clock, double dt, Map<Long, Pose> poses, Map<Long, Hull> hulls) { this(clock,dt,poses,hulls,-1); }
+    }
     record Batch(List<Frame> frames, boolean overflow, Map<Long,AABBd> discarded) {
         Batch(List<Frame> frames, boolean overflow) { this(frames,overflow,Map.of()); }
     }
@@ -93,7 +95,7 @@ final class TravelHistory {
         if (revisions == null) LogUtils.getLogger().warn("VS teleport revisions unavailable; orbital travel will constrain uncertain boundary encounters");
     }
 
-    synchronized void capture(PhysTickEvent event, Step clock) {
+    synchronized void capture(PhysTickEvent event, Step clock, long sequence) {
         if (!(event.getWorld() instanceof VsiPhysLevel world)) return;
         var buffer = buffers.computeIfAbsent(world.getDimension(), ignored -> new Buffer());
         if (clock == null) return;
@@ -105,7 +107,7 @@ final class TravelHistory {
             poses.put(ship.getId(), new Pose(new Vector3d(k.getPosition()), new Quaterniond(k.getRotation()),
                     new Vector3d(k.getVelocity()), new Vector3d(k.getAngularVelocity()), revisions == null ? Integer.MIN_VALUE : revisions.read(ship), new Vector3d(k.getPositionInModel())));
         }
-        append(world.getDimension(), new Frame(clock, event.getDelta(), poses, buffer.hulls));
+        append(world.getDimension(), new Frame(clock, event.getDelta(), poses, buffer.hulls, sequence));
     }
 
     synchronized void append(String dimension, Frame frame) {
@@ -124,6 +126,11 @@ final class TravelHistory {
             buffer.overflow = true;
             buffer.frames.set(buffer.frames.size()-1,frame);
         }
+    }
+
+    synchronized Frame latest(String dimension) {
+        var b = buffers.get(dimension);
+        return b == null || b.overflow || b.frames.isEmpty() ? null : b.frames.get(b.frames.size()-1);
     }
 
     synchronized Batch drain(String dimension) {

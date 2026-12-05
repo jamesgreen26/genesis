@@ -34,12 +34,14 @@ public record OrbitalModePacket(boolean enabled) {
         private static void receive(Connection connection, boolean enabled) {
             var listener = Minecraft.getInstance().getConnection();
             if (listener != null && listener.getConnection() == connection) {
+                NavigationPacket.Client.clear();
                 OrbitalMode.setClientMode(listener.registryAccess().registryOrThrow(Celestial.REGISTRY_KEY), enabled);
             }
         }
 
         @SubscribeEvent
         public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+            NavigationPacket.Client.clear();
             OrbitalMode.setClientMode(null, false);
         }
     }

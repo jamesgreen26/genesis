@@ -267,3 +267,27 @@ if (project.hasProperty('orbitalLifecycleGameTest')) {
     }
     tasks.named('runGameTestServer') { dependsOn prepare }
 }
+
+if (project.hasProperty('orbitalNavigationGameTest')) {
+    def stage = providers.gradleProperty('orbitalNavigationStage').getOrElse('on')
+    if (!(stage in ['on','off','defaultOff'])) throw new GradleException("Unknown navigation test stage: $stage")
+    def fixture = layout.buildDirectory.dir("orbital-navigation-$stage")
+    legacyForge.runs.gameTestServer {
+        gameDirectory = fixture
+        systemProperty 'forge.enabledGameTestNamespaces', 'genesis_orbit_navigation'
+        systemProperty 'genesis.navigationStage', stage
+    }
+    def prepare = tasks.register('prepareOrbitalNavigationFixture', Copy) {
+        from('src/gameTest/orbitalMode/world') { into 'world' }
+        if (stage != 'defaultOff') from('src/gameTest/orbitalMode/defaultconfigs') {
+            into 'world/serverconfig'
+            filter { line -> stage == 'off' ? line.replace('orbitalMechanics = true','orbitalMechanics = false') : line }
+        }
+        from('src/main/resources/data/genesis/structures') {
+            include 'celestialtravelgametests.emptyplatform.nbt'
+            into 'world/datapacks/orbital_fixture/data/genesis_orbit_navigation/structures'
+        }
+        into fixture
+    }
+    tasks.named('runGameTestServer') { dependsOn prepare }
+}

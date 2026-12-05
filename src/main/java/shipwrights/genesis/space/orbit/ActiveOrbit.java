@@ -94,6 +94,12 @@ public final class ActiveOrbit {
 
     public StateVector globalReference() { return globalReference; }
 
+    private long navigationRevision;
+    public NavigationSeed navigationSeed(long ship, long sequence, OrbitalClock.Step clock, boolean cycling) {
+        if (reference == null || safetyOverride || clock.rate() != (cycling ? 1 : 0)) return null;
+        return new NavigationSeed(ship, sequence, navigationRevision, clock.end(), cycling, Optional.ofNullable(primary), reference);
+    }
+
     public boolean fallback() { return fallback; }
 
     public ActiveOrbit(String primary) {
@@ -276,6 +282,7 @@ public final class ActiveOrbit {
         safetyOverride = next.length() > ceiling + 1e-9;
         if (!next.isFinite()) throw new IllegalArgumentException("Nonfinite frame force");
         previousFrame = OrbitalFrame.origin(arc.primary(), motion, end);
+        if (rebased || !arc.primary().equals(frame) || constrained) navigationRevision++;
         primary = arc.primary().orElse(null);
         epoch = end;
         initialized = true;
@@ -322,7 +329,10 @@ public final class ActiveOrbit {
             residualBand.setComponent(axis, 0);
             observations[axis] = 0;
         }
-        if (absorbed) reference = new StateVector(actual.position(), velocity);
+        if (absorbed) {
+            navigationRevision++;
+            reference = new StateVector(actual.position(), velocity);
+        }
     }
 
     private void clearResiduals() {

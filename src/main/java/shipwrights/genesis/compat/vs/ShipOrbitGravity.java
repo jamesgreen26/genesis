@@ -19,6 +19,7 @@ import shipwrights.genesis.space.OrbitalMode;
 import shipwrights.genesis.space.orbit.ActiveOrbit;
 import shipwrights.genesis.space.orbit.CelestialMotion;
 import shipwrights.genesis.space.orbit.Epoch;
+import shipwrights.genesis.space.orbit.NavigationSeed;
 import shipwrights.genesis.space.orbit.OrbitJump;
 import shipwrights.genesis.space.orbit.OrbitalClock;
 import shipwrights.genesis.space.orbit.OrbitalClock.Jumps.Request;
@@ -48,6 +49,7 @@ final class ShipOrbitGravity {
     private final String dimension;
     private final double cap;
     final CoastTracking coast;
+    final NavigationTracking navigation = new NavigationTracking(this);
     private final Map<Long, ActiveOrbit> ships = new HashMap<>();
     private record Pending(Epoch epoch, OrbitJump.Landing landing, StateVector before, Integer revision, long issued, long gameIssued, long sourceSequence, double delta) {}
     private record Plan(LoadedServerShip ship, Pending pending, OrbitPlacement.Corridor corridor) {}
@@ -215,7 +217,7 @@ final class ShipOrbitGravity {
         var step = physicalStep;
         if (step != null && !dimension.equals(world.getDimension()))
             step = travelClocks.computeIfAbsent(world.getDimension(), ignored -> new OrbitalClock()).sample(publication,event.getDelta());
-        history.capture(event,step);
+        history.capture(event,step,sequence);
     }
     final TravelHistory history = new TravelHistory();
     private OrbitalClock.Step physicalStep;
@@ -236,6 +238,16 @@ final class ShipOrbitGravity {
 
     synchronized Sample sample(long id) { return samples.get(id); }
 
+    synchronized NavigationSeed navigation(long id) {
+        var sample = samples.get(id);
+        var orbit = ships.get(id);
+        if (sample == null || orbit == null || orbit.reference() == null || orbit.safetyOverride()
+                || sample.sequence() != sequence || travelStep() == null || !canStartJump(id)
+                || teleports.containsKey(id) || uncertified.containsKey(id) || sample.cycling() != publication.cycling()
+                || sample.rate() != (sample.cycling() ? 1 : 0)) return null;
+        return orbit.navigationSeed(id, sequence, physicalStep, sample.cycling());
+    }
+
     ShipOrbitGravity(ServerLevel level, double cap, ShipGravityStep integrator) {
         this.level = level;
         this.dimension = VSGameUtilsKt.getDimensionId(level);
@@ -246,7 +258,10 @@ final class ShipOrbitGravity {
 
     @SubscribeEvent
     public void gameTick(TickEvent.LevelTickEvent event) {
-        if (event.level == level && event.phase == TickEvent.Phase.END) publish();
+        if (event.level == level && event.phase == TickEvent.Phase.END) {
+            navigation.update(level);
+            publish();
+        }
     }
 
     void publish() {

@@ -14,6 +14,8 @@ import shipwrights.genesis.GenesisMod;
 public final class GenesisItems {
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, GenesisMod.MOD_ID);
 
+    public static final RegistryObject<Item> NAV_PROJECTOR = blockItem("nav_projector", GenesisBlocks.NAV_PROJECTOR);
+
     // The moon
 
     public static final RegistryObject<Item> MOON_STONE = blockItem("moon_stone", GenesisBlocks.MOON_STONE);

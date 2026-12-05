@@ -1,5 +1,6 @@
 package shipwrights.genesis;
 
+import shipwrights.genesis.content.navigation.NavigationProjector;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -30,6 +31,7 @@ public class GenesisMod {
     public GenesisMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         GenesisBlocks.BLOCKS.register(modBus);
+        NavigationProjector.TYPES.register(modBus);
         GenesisEntityTypes.ENTITY_TYPES.register(modBus);
         GenesisMobEffects.MOB_EFFECTS.register(modBus);
         GenesisItems.ITEMS.register(modBus);

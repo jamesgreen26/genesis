@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /// Contacts are ordered in the direction of travel, including backward in time.
 public final class EventFinder {
@@ -58,10 +59,16 @@ public final class EventFinder {
     static final class Budget {
         private int remaining;
 
-        Budget(int remaining) { this.remaining = remaining; }
+        private final BooleanSupplier cancelled;
+
+        Budget(int remaining) { this(remaining, null); }
+        Budget(int remaining, BooleanSupplier cancelled) {
+            this.remaining = remaining;
+            this.cancelled = cancelled;
+        }
 
         boolean take() {
-            if (remaining <= 0) return false;
+            if (remaining <= 0 || cancelled != null && cancelled.getAsBoolean()) return false;
             remaining--;
             return true;
         }
@@ -342,7 +349,7 @@ public final class EventFinder {
         return new Vector3d(local).sub(offset);
     }
 
-    private record Trajectory(double mu, StateVector initial) {
+    record Trajectory(double mu, StateVector initial) {
         StateVector at(double t) {
             if (mu == 0) {
                 StateVector state = new StateVector(new Vector3d(initial.position()).fma(t, initial.velocity()), initial.velocity());

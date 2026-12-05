@@ -1,6 +1,8 @@
 package shipwrights.genesis.compat.vs;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import shipwrights.genesis.content.navigation.NavigationProjector;
 import com.mojang.logging.LogUtils;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.common.MinecraftForge;
@@ -25,6 +27,14 @@ import shipwrights.genesis.space.travel.CelestialTravelEvent;
 /// {@link shipwrights.genesis.compat.Compat}), so this package alone may use its classes
 public final class VsCompat {
     static volatile ShipOrbitGravity gravityService;
+
+    public static void registerProjector(ServerLevel level, NavigationProjector projector) {
+        if (gravityService != null) gravityService.navigation.register(projector);
+    }
+
+    public static void unregisterProjector(NavigationProjector projector) {
+        if (gravityService != null) gravityService.navigation.remove(projector);
+    }
 
     private static Handback drainer;
     static CoastTracking tracking() {
@@ -113,6 +123,7 @@ public final class VsCompat {
             });
             return (Runnable) () -> {
                 listener.unregister();
+                gravity.navigation.close();
                 gravity.coast.close();
                 gravityService = null;
                 MinecraftForge.EVENT_BUS.unregister(gravity);

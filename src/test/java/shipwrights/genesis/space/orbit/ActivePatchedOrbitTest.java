@@ -70,6 +70,12 @@ class ActivePatchedOrbitTest {
             for (int i = 0; i < 36; i++) {
                 orbit.stepPatched(actual, SYSTEM, motion, t, 400, DT, 0.5625);
                 actual = orbit.globalReference();
+                var seed = orbit.navigationSeed(1, i, new OrbitalClock.Step(ZERO, ZERO, 0), false);
+                assertNotNull(seed);
+                var published = OrbitalFrame.global(seed.relative(), seed.primary(), motion, seed.sky());
+                assertEquals(0, published.position().distance(actual.position()), 1e-12);
+                assertEquals(0, published.velocity().distance(actual.velocity()), 1e-12);
+                assertNull(orbit.navigationSeed(1, i, new OrbitalClock.Step(t, t.plus(DT/2), .5), true));
                 orbit.expectVelocity(actual.velocity(), new Vector3d(1e-8));
                 t = t.plus(DT);
             }
