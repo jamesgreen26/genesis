@@ -5,10 +5,17 @@ import org.joml.Vector3dc;
 
 import java.util.List;
 
-final class SurfaceVelocity {
-    record Plane(Vector3dc normal, double minimum, boolean recoveryLimit) {
-        Plane(Vector3dc normal, double minimum) { this(normal, minimum, false); }
-        Plane {
+public final class SurfaceVelocity {
+    public static Vector3d inelastic(Vector3dc velocity, Vector3dc normal, double minimum) {
+        var plane = new Plane(normal, minimum);
+        var result = new Vector3d(velocity);
+        double closing = plane.minimum - result.dot(plane.normal);
+        if (closing > 0) result.fma(closing / plane.normal.lengthSquared(), plane.normal);
+        return result;
+    }
+    public record Plane(Vector3dc normal, double minimum, boolean recoveryLimit) {
+        public Plane(Vector3dc normal, double minimum) { this(normal, minimum, false); }
+        public Plane {
             if (!normal.isFinite() || !(normal.length() > 0) || !Double.isFinite(normal.length()) || !Double.isFinite(minimum))
                 throw new IllegalArgumentException("Nonfinite or degenerate velocity constraint");
         }

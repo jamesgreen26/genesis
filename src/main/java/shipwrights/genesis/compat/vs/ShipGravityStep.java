@@ -10,6 +10,7 @@ import shipwrights.genesis.space.orbit.CelestialMotion;
 import shipwrights.genesis.space.orbit.Epoch;
 import shipwrights.genesis.space.orbit.OrbitalSystem;
 import shipwrights.genesis.space.orbit.StateVector;
+import shipwrights.genesis.space.orbit.SurfaceVelocity.Plane;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -43,12 +44,24 @@ record ShipGravityStep(int substeps, boolean floatVelocity) {
 
     Vector3dc applyPatched(ActiveOrbit orbit, PhysShip body, StateVector actual, OrbitalSystem system, CelestialMotion motion,
                       Epoch epoch, double cap, double dt) {
-        double weight = (substeps + 1.0) / (2 * substeps);
-        var kick = orbit.stepPatched(actual, system, motion, epoch, cap, dt, weight);
-        return applyKick(orbit, body, actual, kick, cap, dt);
+        return applyPatched(orbit,body,actual,system,motion,epoch,cap,dt,List.of());
     }
 
-    private Vector3dc applyKick(ActiveOrbit orbit, PhysShip body, StateVector actual, Vector3dc kick, double cap, double dt) {
+    Vector3dc applyPatched(ActiveOrbit orbit, PhysShip body, StateVector actual, OrbitalSystem system, CelestialMotion motion,
+                           Epoch epoch, double cap, double dt, List<Plane> barriers) {
+        double weight = (substeps + 1.0) / (2 * substeps);
+        var kick = orbit.stepPatched(actual, system, motion, epoch, cap, dt, weight, barriers);
+        return applyKick(orbit, body, actual, kick, cap, dt,!barriers.isEmpty());
+    }
+
+    void surface(PhysShip body, double dt, double cap, List<Plane> planes) {
+        var k = body.getKinematics();
+        var orbit = new ActiveOrbit(null);
+        var actual = new StateVector(k.getPosition(), k.getVelocity());
+        applyKick(orbit,body,actual,orbit.constrainOnly(actual.velocity(),planes,cap),cap,dt,true);
+    }
+
+    private Vector3dc applyKick(ActiveOrbit orbit, PhysShip body, StateVector actual, Vector3dc kick, double cap, double dt, boolean strictCap) {
         var position = body.getKinematics().getPosition();
         double mass = body.getMass();
         var force = kick.mul(mass / dt, new Vector3d());
@@ -60,7 +73,7 @@ record ShipGravityStep(int substeps, boolean floatVelocity) {
             var desired = velocity.add(kick, new Vector3d());
             double nativeCeiling = orbit.safetyOverride() ? Math.max(ceiling, desired.length()) : ceiling;
             var repaired = nativeCommand(position, velocity, desired, mass, dt, nativeCeiling,
-                    (candidate, tickQuantum) -> orbit.safeNativeVelocity(candidate, tickQuantum.div(substeps, new Vector3d())), orbit);
+                    (candidate, tickQuantum) -> (!strictCap || candidate.length() <= ceiling) && orbit.safeNativeVelocity(candidate, tickQuantum.div(substeps, new Vector3d())), orbit);
             force.set(repaired.force);
             after = repaired.velocity;
             if (repaired.quantizedOverride) orbit.noteNativeCapOverride();

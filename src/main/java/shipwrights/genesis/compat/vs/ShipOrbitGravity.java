@@ -26,6 +26,13 @@ import shipwrights.genesis.space.orbit.OrbitalClock.Jumps.Request;
 import shipwrights.genesis.space.orbit.OrbitalFrame;
 import shipwrights.genesis.space.orbit.OrbitalSystem;
 import shipwrights.genesis.space.orbit.StateVector;
+import shipwrights.genesis.space.orbit.SurfaceVelocity.Plane;
+import org.joml.Quaterniond;
+import java.util.List;
+import shipwrights.genesis.config.GenesisCommonConfig;
+import shipwrights.genesis.space.orbit.TravelFrame;
+import shipwrights.genesis.space.math.OBB;
+import shipwrights.genesis.space.math.TravelSweep;
 import shipwrights.genesis.space.travel.CelestialTravel;
 
 import java.util.ArrayList;
@@ -53,14 +60,124 @@ final class ShipOrbitGravity {
     private record Launch(int revision, String body, StateVector target, PhysShip previous, long issued, Set<Long> group) {}
     private final Map<Long, PhysShip> physicsBodies = new HashMap<>();
     private final Map<Long, Launch> launches = new HashMap<>();
+    enum Trigger { ENDPOINT, SWEEP }
+    record Crossing(Trigger trigger, boolean startClear, boolean endClear) {}
+    private final Map<Long, Crossing> crossings = new HashMap<>();
+    private final Map<Long, Boolean> endpoints = new HashMap<>();
+    synchronized boolean observeEndpoint(long id, boolean clear) { return Boolean.TRUE.equals(endpoints.put(id,clear)); }
+    synchronized void recordCrossing(Set<Long> ids, Crossing event) { ids.forEach(id -> crossings.put(id,event)); }
+    synchronized Crossing crossing(long id) { return crossings.get(id); }
+    private final Set<Long> incidents = new HashSet<>();
+    private record Barrier(String dimension, Set<Long> group, String body, OBB cube, Epoch epoch, Vector3dc spin, TravelHistory.Shape shape) {}
+    private final Map<Long, Barrier> barriers = new HashMap<>();
+    private final Set<Long> cleared = new HashSet<>();
+    synchronized void constrain(String dimension, LoadedServerShip ship, Set<Long> group, String body, OBB cube, Epoch epoch, Vector3dc spin) {
+        if (!incident(group)) {
+            cleared.remove(ship.getId());
+            barriers.put(ship.getId(),new Barrier(dimension,Set.copyOf(group),body,cube,epoch,new Vector3d(spin),TravelHistory.Shape.of(ship)));
+        }
+    }
+
+    synchronized void clearEncounter(Set<Long> group) { for (long id : group) if (barriers.containsKey(id)) cleared.add(id); }
+
+    private List<Plane> planes(PhysShip ship, double dt, OrbitalClock.Step step) {
+        long id = ship.getId();
+        var barrier = barriers.get(id);
+        if (barrier == null || incident(barrier.group)) return List.of();
+        var k = ship.getKinematics();
+        var hull = barrier.shape.at(new TravelHistory.Pose(k.getPosition(),k.getRotation(),k.getVelocity(),k.getAngularVelocity(),0));
+        var n = new Vector3d(0,-1,0);
+        double boundary = -GenesisCommonConfig.atmosphereExitHeight();
+        var frame = new TravelFrame(new Vector3d(),new Vector3d(),new Vector3d());
+        if (barrier.body != null) {
+            Epoch now = step.start();
+            var center = motion.position(barrier.body,now);
+            var orientation = new Quaterniond(barrier.cube.orientation());
+            double spin = barrier.spin.length();
+            if (spin > 0) new Quaterniond().fromAxisAngleRad(barrier.spin.div(spin,new Vector3d()), spin*now.since(barrier.epoch)).mul(orientation,orientation);
+            var cube = new OBB(barrier.cube.localAabb(),orientation,center);
+            frame = new TravelFrame(center,motion.velocity(barrier.body,now).mul(step.rate(),new Vector3d()),barrier.spin.mul(step.rate(),new Vector3d()));
+            TravelSweep.separation(hull,cube,n);
+            boundary = Double.NEGATIVE_INFINITY;
+            for (var corner : cube.getCorners()) boundary = Math.max(boundary,n.dot(corner));
+            boundary += CelestialTravel.ARRIVAL_DISTANCE;
+        }
+        double gap = Double.POSITIVE_INFINITY;
+        for (var corner : hull.getCorners()) gap = Math.min(gap,n.dot(corner)-boundary);
+        if (releasable(gap,cleared.contains(id),cooling(barrier.group),uncertain(barrier.group))) {
+            barriers.remove(id); cleared.remove(id); return List.of();
+        }
+        double minimum = Double.NEGATIVE_INFINITY;
+        double maximum = Double.POSITIVE_INFINITY;
+        for (var corner : hull.getCorners()) {
+            double distance = n.dot(corner)-boundary;
+            double drift = frame.velocityAt(corner).sub(k.getAngularVelocity().cross(corner.sub(k.getPosition(),new Vector3d()),new Vector3d())).dot(n);
+            double rel = k.getVelocity().dot(n)-drift;
+            minimum = Math.max(minimum,drift + holdLimit(distance,rel,dt,integrator.substeps()));
+            maximum = Math.min(maximum, drift + Math.max(2,rel));
+        }
+        var outward = Math.max(n.dot(k.getVelocity()),maximum);
+        double h = dt/integrator.substeps();
+        double slack = 0;
+        for (int axis=0;axis<3;axis++) {
+            double speed = Math.max(k.getVelocity().length(),Math.abs(outward));
+            double quantum = Math.ulp(Math.abs(k.getPosition().get(axis))+dt*speed)/h;
+            if (integrator.floatVelocity()) quantum += Math.ulp((float)speed);
+            slack += Math.abs(n.get(axis))*quantum*integrator.substeps();
+        }
+        return List.of(new Plane(n,Math.min(minimum,outward-2*slack),true),new Plane(n.negate(new Vector3d()),-outward));
+    }
+
+    static boolean releasable(double gap, boolean certified, boolean denied, boolean uncertain) {
+        return gap >= 0 && certified && !denied && !uncertain;
+    }
+
+    static double holdLimit(double distance,double relative,double dt,int steps) {
+        double limit = Double.NEGATIVE_INFINITY;
+        for (int i=1;i<=steps;i++) {
+            double time = dt*i/steps;
+            double weight = (i+1.0)/(2*steps);
+            limit = Math.max(limit,(-Math.max(0,distance)/time-(1-weight)*relative)/weight);
+        }
+        if (distance < 0) limit = Math.max(limit,-distance/dt);
+        if (limit > Math.max(2,relative)) return distance < 0 ? Math.min(2,-distance/dt) : 0;
+        return limit;
+    }
+
+    synchronized void constrain(PhysTickEvent event) {
+        if (!(event.getWorld() instanceof VsiPhysLevel world) || dimension.equals(world.getDimension()) || barriers.isEmpty()) return;
+        for (var id : List.copyOf(barriers.keySet())) {
+            var barrier = barriers.get(id);
+            if (barrier == null || incident(barrier.group) || !world.getDimension().equals(barrier.dimension)) continue;
+            var ship = world.getShipById(id);
+            if (ship == null || ship.isStatic()) continue;
+            try {
+                var planes = planes(ship,event.getDelta(),travelStep);
+                if (!planes.isEmpty()) integrator.surface(ship,event.getDelta(),cap,planes);
+            } catch (RuntimeException failure) {
+                block(barrier.group);
+                LogUtils.getLogger().error("Travel constraint failed for group {} in {}",barrier.group,barrier.dimension,failure);
+            }
+        }
+    }
+
+    private final Map<Long, Long> uncertified = new HashMap<>();
+    synchronized boolean uncertain(Set<Long> ids) { return ids.stream().anyMatch(uncertified::containsKey); }
+    synchronized void awaitGeometry(Set<Long> ids) { ids.forEach(id -> uncertified.putIfAbsent(id,publications + 20)); }
+    private final Map<Long, Long> retries = new HashMap<>();
+    synchronized boolean incident(Set<Long> ids) { return ids.stream().anyMatch(incidents::contains); }
+    synchronized void block(Set<Long> ids) { incidents.addAll(ids); }
+    synchronized void retry(Set<Long> ids) { ids.forEach(id -> retries.putIfAbsent(id, publications + 20)); }
+    synchronized boolean cooling(Set<Long> ids) { return ids.stream().anyMatch(retries::containsKey); }
     private final SurfaceShips departed = new SurfaceShips();
 
     synchronized boolean canTravel(Set<Long> ids) {
-        return !jumping && !awaitingLandingClock && ids.stream().noneMatch(id -> teleports.containsKey(id) || launches.containsKey(id));
+        return !jumping && !awaitingLandingClock && ids.stream().noneMatch(id -> barriers.containsKey(id) || teleports.containsKey(id) || launches.containsKey(id));
     }
 
     synchronized void crossed(LoadedServerShip ship, String body, boolean launch, Set<Long> ids) {
         long id = ship.getId();
+        barriers.remove(id);
         ships.remove(id);
         samples.remove(id);
         if (launch) {
@@ -73,14 +190,26 @@ final class ShipOrbitGravity {
         }
     }
 
-    private synchronized boolean canStartJump(long id) { return !launches.containsKey(id) && !departed.contains(id); }
+    private synchronized boolean canStartJump(long id) { return !incidents.contains(id) && !barriers.containsKey(id) && !launches.containsKey(id) && !departed.contains(id); }
 
     private long publications, minimumCapture;
+    private Set<Long> jumpEligible = Set.of();
     private Request captureRequest;
     private boolean awaitingLandingClock;
     private final Map<Long, Pending> teleports = new HashMap<>();
     private final Set<Long> warned = new HashSet<>();
     private final Set<Long> warnedCap = new HashSet<>();
+    final StandingMotion standing = new StandingMotion();
+    private final Map<String, OrbitalClock> travelClocks = new HashMap<>();
+    synchronized void capture(PhysTickEvent event) {
+        if (!(event.getWorld() instanceof VsiPhysLevel world)) return;
+        var step = physicalStep;
+        if (step != null && !dimension.equals(world.getDimension()))
+            step = travelClocks.computeIfAbsent(world.getDimension(), ignored -> new OrbitalClock()).sample(publication,event.getDelta());
+        history.capture(event,step);
+    }
+    final TravelHistory history = new TravelHistory();
+    private OrbitalClock.Step physicalStep;
     private OrbitalClock.Step travelStep;
     synchronized OrbitalClock.Step travelStep() {
         return generation == OrbitalMode.snapshot().orElse(null) && !jumping && !awaitingLandingClock ? travelStep : null;
@@ -123,17 +252,36 @@ final class ShipOrbitGravity {
         boolean changeBase = false;
         synchronized (this) {
             publications++;
+            uncertified.entrySet().removeIf(e -> {
+                return publications >= e.getValue();
+            });
+            retries.entrySet().removeIf(e -> {
+                return publications >= e.getValue();
+            });
             var world = VSGameUtilsKt.getShipObjectWorld(level);
+            barriers.keySet().removeIf(id -> world.getAllShips().getById(id) == null);
+            cleared.retainAll(barriers.keySet());
+            crossings.keySet().removeIf(id -> world.getAllShips().getById(id) == null);
+            endpoints.keySet().removeIf(id -> world.getAllShips().getById(id) == null);
             launches.entrySet().removeIf(e -> publications - e.getValue().issued > 120 || world.getAllShips().getById(e.getKey()) == null);
             departed.reconcile(id -> world.getAllShips().getById(id) != null);
             teleports.entrySet().removeIf(e -> publications - e.getValue().gameIssued > 120);
             previous = generation == snapshot ? publication : null;
             if (generation != snapshot) requests.reset();
             job = revisions == null ? null : requests.observe(next, sequence, publications);
-            if (job != null || !teleports.isEmpty() || generation != snapshot) travelStep = null;
+            if (job != null || !teleports.isEmpty() || generation != snapshot) {
+                if (generation != snapshot) history.reset();
+                travelClocks.clear();
+                travelStep = null;
+            }
             if (!teleports.isEmpty()) { jumping = false; return; }
             if (awaitingLandingClock && teleports.isEmpty()) awaitingLandingClock = false;
             if (job != null && captureRequest != job) {
+                var eligible = new HashSet<Long>();
+                var ground = world.getDimensionToGroundBodyIdImmutable().values();
+                for (var ship : world.getLoadedShips()) if (dimension.equals(ship.getChunkClaimDimension()) && !ship.isStatic()
+                        && canStartJump(ship.getId()) && ShipConnections.group(dimension,ship.getId(),ground).size() == 1) eligible.add(ship.getId());
+                jumpEligible = Set.copyOf(eligible);
                 captureRequest = job;
                 minimumCapture = sequence;
                 if (previous == null || !previous.equals(job.previous())) {
@@ -244,8 +392,6 @@ final class ShipOrbitGravity {
                 if (ShipConnections.group(dimension, ship.getId(), world.getDimensionToGroundBodyIdImmutable().values()).size() != 1
                         || !JumpPlacement.clear(level, ship, JumpPlacement.destination(ship, target.position())))
                     throw new IllegalArgumentException("Destination or connections changed");
-                var data = VSGameUtilsKt.getVsCore().newShipTeleportData(target.position(), ship.getTransform().getShipToWorldRotation(),
-                        target.velocity(), ship.getAngularVelocity(), dimension, null, null);
                 int before = internal.getShipTeleportId();
                 synchronized (this) {
                     var latest = samples.get(ship.getId());
@@ -255,7 +401,7 @@ final class ShipOrbitGravity {
                             || latest.actual.position().distance(source.position().fma(span, source.velocity(), new Vector3d())) > 1e-4)
                         throw new IllegalStateException("New external impulse during jump calculation");
                 }
-                world.teleportShip(ship, data);
+                ShipTeleport.teleport(world,ship,target.position(),ship.getTransform().getShipToWorldRotation(),target.velocity(),ship.getAngularVelocity(),dimension,false);
                 int expected = internal.getShipTeleportId();
                 if (expected == before) throw new IllegalStateException("Teleport sequence did not advance");
                 var request = plan.pending;
@@ -271,6 +417,7 @@ final class ShipOrbitGravity {
 
     private boolean acknowledged(PhysShip body, Launch launch) {
         int revision = revisions == null ? 0 : revisions.read(body);
+        if (revision == Integer.MIN_VALUE) return false;
         return revision == launch.revision || revision != 0 && revision - launch.revision > 0
                 || revision == 0 && body != launch.previous;
     }
@@ -284,6 +431,7 @@ final class ShipOrbitGravity {
             clock.restart(pending.epoch, publication);
         }
         var interval = clock.sample(publication, event.getDelta());
+        physicalStep = interval;
         travelStep = jumping || awaitingLandingClock ? null : interval;
         Epoch epoch = interval.start();
         sequence++;
@@ -302,7 +450,7 @@ final class ShipOrbitGravity {
                 if (body.isStatic()) continue;
                 active.add(id);
                 physicsBodies.put(id, body);
-                if (departed.contains(id) || waiting.contains(id)) continue;
+                if (incidents.contains(id) || departed.contains(id) || waiting.contains(id)) continue;
                 var launch = launches.get(id);
                 if (launch != null) {
                     int revision = revisions == null ? 0 : revisions.read(body);
@@ -318,7 +466,7 @@ final class ShipOrbitGravity {
                 var k = body.getKinematics();
                 var p = k.getPosition();
                 if (!p.isFinite() || !k.getVelocity().isFinite()) throw new IllegalArgumentException("Invalid kinematics");
-                if (jumping) {
+                if (jumping && jumpEligible.contains(id) && canStartJump(id)) {
                     var actual = new StateVector(p, k.getVelocity());
                     var orbit = ships.get(id);
                     String owner = orbit == null ? null : orbit.primary();
@@ -345,11 +493,13 @@ final class ShipOrbitGravity {
                 }
                 var orbit = ships.computeIfAbsent(id, ignored -> new ActiveOrbit(null));
                 var actual = new StateVector(p, k.getVelocity());
-                integrator.applyPatched(orbit, body, actual, activeSystem, stepMotion, epoch, cap, event.getDelta());
+                integrator.applyPatched(orbit, body, actual, activeSystem, stepMotion, epoch, cap, event.getDelta(),planes(body,event.getDelta(),interval));
                 if (orbit.safetyOverride() && warnedCap.add(id))
                     LogUtils.getLogger().warn("Surface safety takes precedence over the gravity speed cap for ship {}", id);
                 samples.put(id, new Sample(epoch, publication.day(), publication.cycling(), orbit.primary(), actual, orbit.globalReference(), sequence, event.getDelta(), landingSource, landingSource < 0 ? null : pending.before, jumpDelta, interval.rate(), orbit.rebased(), orbit.discrepancy()));
             } catch (RuntimeException failure) {
+                var barrier = barriers.get(id);
+                if (barrier != null) block(barrier.group);
                 active.add(id);
                 launches.remove(id);
                 ships.remove(id);

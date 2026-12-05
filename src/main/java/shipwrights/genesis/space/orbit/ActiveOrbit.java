@@ -164,6 +164,11 @@ public final class ActiveOrbit {
 
     public Vector3dc stepPatched(StateVector actual, OrbitalSystem system, CelestialMotion motion, Epoch start,
                                  double cap, double dt, double weight) {
+        return stepPatched(actual,system,motion,start,cap,dt,weight,List.of());
+    }
+
+    public Vector3dc stepPatched(StateVector actual, OrbitalSystem system, CelestialMotion motion, Epoch start,
+                                double cap, double dt, double weight, List<Plane> barriers) {
         if (!actual.isFinite() || !(dt > 0 && Double.isFinite(dt))) throw new IllegalArgumentException("Invalid physics step");
         if (!actual.position().isFinite() || !actual.velocity().isFinite() || !Double.isFinite(cap) || cap < 0
                 || !Double.isFinite(dt) || dt <= 0 || !(weight >= 0.5 && weight <= 1)) throw new IllegalArgumentException("Invalid active physics state");
@@ -203,7 +208,7 @@ public final class ActiveOrbit {
         safetyOverride = false;
         double ceiling = Math.max(cap, actual.velocity().length());
         var desired = new Vector3d(next);
-        List<Plane> planes = new ArrayList<>();
+        List<Plane> planes = new ArrayList<>(barriers);
         Set<String> included = new HashSet<>();
         String recovery = null;
         int steps = weight > 0.5 ? (int) Math.round(1 / (2 * weight - 1)) : 1;
@@ -254,7 +259,10 @@ public final class ActiveOrbit {
                 planes.add(new Plane(normal.negate(new Vector3d()), -outwardLimit, true));
                 planes.add(new Plane(normal, limit));
             }
-            next = SurfaceVelocity.closest(desired, planes, ceiling);
+            next = barriers.isEmpty() ? SurfaceVelocity.closest(desired,planes,ceiling) : SurfaceVelocity.bounded(desired,planes,ceiling);
+            if (next == null) {
+                next = strictRecovery(desired,actual.velocity(),planes,ceiling);
+            }
             if (next.length() <= reachSpeed + 1e-9) break;
             reachSpeed = next.length();
         }
@@ -272,6 +280,28 @@ public final class ActiveOrbit {
         predictedVelocity = next;
         velocityTolerance.zero();
         return next.sub(actual.velocity(), new Vector3d());
+    }
+
+    private static Vector3d strictRecovery(Vector3dc desired, Vector3dc actual, List<Plane> planes, double ceiling) {
+        for (int i=0;i<planes.size();i++) {
+            var p = planes.get(i);
+            planes.set(i,new Plane(p.normal(),Math.min(p.minimum(),actual.dot(p.normal())),p.recoveryLimit()));
+        }
+        var result = SurfaceVelocity.bounded(desired,planes,ceiling);
+        return result == null ? new Vector3d(actual) : result;
+    }
+
+    public Vector3dc constrainOnly(Vector3dc velocity, List<Plane> barriers, double cap) {
+        surfaces = List.copyOf(barriers);
+        var ceiling = Math.max(velocity.length(),cap);
+        var next = SurfaceVelocity.bounded(velocity,surfaces,ceiling);
+        if (next == null) {
+            var relaxed = new ArrayList<>(surfaces);
+            next = strictRecovery(velocity,velocity,relaxed,ceiling);
+            surfaces = List.copyOf(relaxed);
+        }
+        safetyOverride = next.length() > ceiling;
+        return next.sub(velocity);
     }
 
     private void absorbPersistentForce(StateVector actual) {

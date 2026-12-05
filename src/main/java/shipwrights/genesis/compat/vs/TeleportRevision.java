@@ -10,6 +10,7 @@ import java.lang.invoke.MethodType;
 
 final class TeleportRevision {
     private final MethodHandle getter;
+    private boolean warned;
 
     private TeleportRevision(MethodHandle getter) { this.getter = getter; }
 
@@ -29,7 +30,11 @@ final class TeleportRevision {
 
     int read(PhysShip ship) {
         try { return (int) getter.invoke(ship); }
-        catch (RuntimeException | Error failure) { throw failure; }
-        catch (Throwable failure) { throw new IllegalStateException("Cannot read physics teleport revision", failure); }
+        catch (Throwable failure) {
+            if (failure instanceof VirtualMachineError fatal) throw fatal;
+            if (!warned) LogUtils.getLogger().warn("No physics teleport revision; uncertain travel intervals will be held",failure);
+            warned = true;
+            return Integer.MIN_VALUE;
+        }
     }
 }

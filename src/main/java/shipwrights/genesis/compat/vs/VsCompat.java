@@ -22,7 +22,13 @@ public final class VsCompat {
     private VsCompat() {
     }
 
+    public static Iterable<? extends Entity> dragCandidates(Iterable<? extends Entity> entities) {
+        var service = gravityService;
+        return service == null ? entities : service.standing.candidates(entities);
+    }
+
     public static void init(IEventBus forgeBus) {
+        if (!ShipTeleport.isAvailable()) return;
         forgeBus.addListener(ShipTravel::onLevelTick);
         forgeBus.addListener(VsCompat::onCelestialTravel);
         ValkyrienSkies.api().getPhysTickEvent().on(ShipConnections::onPhysTick);
@@ -36,7 +42,13 @@ public final class VsCompat {
             gravityService = gravity;
             gravity.publish();
             MinecraftForge.EVENT_BUS.register(gravity);
-            var listener = ValkyrienSkies.api().getPhysTickEvent().on(gravity::tick);
+            var listener = ValkyrienSkies.api().getPhysTickEvent().on(event -> {
+                synchronized (gravity) {
+                    gravity.tick(event);
+                    gravity.constrain(event);
+                    gravity.capture(event);
+                }
+            });
             return (Runnable) () -> {
                 listener.unregister();
                 gravityService = null;

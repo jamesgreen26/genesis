@@ -60,4 +60,55 @@ public class OrbitalTravelGameTests {
     public static void generationFallback(GameTestHelper helper) {
         ShipTravelTestCases.crossing(helper, false, true, true, -1);
     }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "cancelGroup")
+    public static void cancelGroup(GameTestHelper helper) {
+        ShipTravelTestCases.veto(helper, true);
+    }
+
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "rollbackRider")
+    public static void rollbackRider(GameTestHelper helper) {
+        ShipTravelTestCases.veto(helper, false);
+    }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "standingDrag")
+    public static void standingDrag(GameTestHelper helper) {
+        ShipTravelTestCases.standingDrag(helper);
+    }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "cornerSweep")
+    public static void cornerSweep(GameTestHelper helper) {
+        ShipTravelTestCases.cornerSweep(helper);
+    }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "jointedTransfer", timeoutTicks = 200)
+    public static void jointedTransfer(GameTestHelper helper) {
+        ShipTravelTestCases.joinedShipsTravelTogether(helper);
+    }
+
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "transferCargo", timeoutTicks = 200)
+    public static void transferCargo(GameTestHelper helper) {
+        ShipTravelTestCases.roomTravelsWithShip(helper);
+    }
+
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "ineligibleStack")
+    public static void ineligibleStack(GameTestHelper helper) {
+        ShipTravelTestCases.veto(helper, false, true);
+    }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "standingPlayer")
+    public static void standingPlayer(GameTestHelper helper) {
+        ShipTravelTestCases.standingPlayer(helper);
+    }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "cargoRollback")
+    public static void cargoRollback(GameTestHelper helper) {
+        ShipTravelTestCases.cargoRollback(helper);
+    }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "beforeTerrain")
+    public static void beforeTerrain(GameTestHelper helper) { ShipTravelTestCases.cargoRollback(helper,true); }
+
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "returnVeto")
+    public static void returnVeto(GameTestHelper helper) { ShipTravelTestCases.veto(helper,false,false,true); }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "liveCorner", timeoutTicks = 200)
+    public static void liveCorner(GameTestHelper helper) { ShipTravelTestCases.liveSweep(helper,false); }
+
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "liveDeparture", timeoutTicks = 200)
+    public static void liveDeparture(GameTestHelper helper) { ShipTravelTestCases.liveSweep(helper,true); }
+    @GameTest(template = "celestialtravelgametests.emptyplatform", batch = "vetoRecovery", timeoutTicks = 200)
+    public static void vetoRecovery(GameTestHelper helper) { ShipTravelTestCases.vetoRecovery(helper); }
 }

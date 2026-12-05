@@ -364,9 +364,7 @@ final class OrbitMeasurementTestCases {
                 seedVelocity = seed.velocity();
             }
             seeded = true;
-            VSGameUtilsKt.getShipObjectWorld(level).teleportShip(ship, VSGameUtilsKt.getVsCore().newShipTeleportData(
-                    seedPosition, ship.getTransform().getShipToWorldRotation(), seedVelocity, trial.omega,
-                    dimension, null, null));
+            ShipTeleport.teleport(VSGameUtilsKt.getShipObjectWorld(level),ship,seedPosition,ship.getTransform().getShipToWorldRotation(),seedVelocity,trial.omega,dimension,false);
         }
 
         synchronized void tick(PhysTickEvent event) {
