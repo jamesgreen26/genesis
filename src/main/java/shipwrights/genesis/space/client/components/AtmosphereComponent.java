@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -124,6 +123,7 @@ public record AtmosphereComponent(
                 .rotate(context.vantagePoint().getRotation().conjugate(new Quaterniond()))
                 .rotate(placement.rotation().conjugate(new Quaterniond()));
 
+        context.setProjectionTint(atmosphereShader);
         ShaderInstance shader = atmosphereShader;
         shader.safeGetUniform("CameraPosition").set(cameraPosition.x, cameraPosition.y, cameraPosition.z);
         shader.safeGetUniform("LightDirection").set((float) lightDirection.x, (float) lightDirection.y, (float) lightDirection.z);
@@ -141,7 +141,7 @@ public record AtmosphereComponent(
         // ray is shaded once either way, and the shader traces the same path through it.
         float scale = -relativeSize;
 
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource bufferSource = context.buffers();
         VertexConsumer buffer = bufferSource.getBuffer(RenderTypes.ATMOSPHERE);
 
         Matrix4f matrix = new Matrix4f(context.poseStack().last().pose())

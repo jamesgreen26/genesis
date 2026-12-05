@@ -9,6 +9,9 @@ public final class GenesisServerConfig {
     private static final ForgeConfigSpec.DoubleValue ORBITAL_GRAVITY_SPEED_CAP;
     private static final ForgeConfigSpec.DoubleValue CUSTOM_CELESTIAL_SPEED_BOUND;
 
+    private static final ForgeConfigSpec.IntValue PROJECTOR_DIAMETER;
+    public static int projectorDiameter() { return PROJECTOR_DIAMETER.get(); }
+
     public static final ForgeConfigSpec SPEC;
 
     static {
@@ -27,6 +30,7 @@ public final class GenesisServerConfig {
                 .defineInRange("orbitalProjectionInterval", 5, 1, 200);
         MAX_COAST_MEMBERS = builder.comment("Maximum joined ships Genesis can claim as a single coasting group")
                 .defineInRange("maxCoastGroupMembers",64,1,1024);
+        PROJECTOR_DIAMETER = builder.defineInRange("maxProjectorDiameter", 6, 2, 6);
         SPEC = builder.build();
     }
 

@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -171,6 +170,7 @@ public record TexturedRingComponent(
         // Made before it's bound, and made afresh if the texture's changed
         RingLodTextures.Lod lod = RingLodTextures.of(texture);
 
+        context.setProjectionTint(ringShader);
         ShaderInstance shader = ringShader;
         shader.safeGetUniform("LocalMat").set(localToDrawn);
         shader.safeGetUniform("CameraPosition").set((float) cameraPosition.x, (float) cameraPosition.y, (float) cameraPosition.z);
@@ -181,7 +181,7 @@ public record TexturedRingComponent(
         // Including the celestial's own shadow, which falls on the ring behind it
         CelestialShadows.setUniforms(shader, context.shadows().withOwn(), new Matrix4f());
 
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource bufferSource = context.buffers();
         RenderType renderType = RENDER_TYPES.computeIfAbsent(texture, RenderTypes::ring);
         VertexConsumer buffer = bufferSource.getBuffer(renderType);
 

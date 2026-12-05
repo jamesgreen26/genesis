@@ -36,6 +36,8 @@ import shipwrights.genesis.compat.vs.CoastLedger.Group;
 import shipwrights.genesis.compat.vs.CoastLedger.Member;
 
 import java.nio.charset.StandardCharsets;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import shipwrights.genesis.space.math.OBB;
@@ -92,7 +94,7 @@ final class CoastTracking {
     private final ArrayDeque<Long> ring = new ArrayDeque<>();
     private final Map<Long, Long> serviced = new HashMap<>();
     private final LinkedHashSet<Long> urgent = new LinkedHashSet<>();
-    private final Map<Long, Long> roots = new HashMap<>();
+    private final NavigableMap<Long, Long> roots = new TreeMap<>();
     private final long[] batchTimes = new long[128];
     private int batchSamples;
     long[] batchMicros() {
@@ -279,6 +281,18 @@ final class CoastTracking {
                 roots.put(m.id(), g.id());
             });
         });
+    }
+
+    Long navigationNeighbour(long id, boolean forward) { return forward ? roots.higherKey(id) : roots.lowerKey(id); }
+
+    CoastLedger.Group navigationGroup(long id) {
+        var root=roots.get(id);
+        if (root==null || !owns(id) || ledger.cursors.getOrDefault(root,ledger.serial)!=ledger.serial) return null;
+        var g=ledger.groups.get(root);
+        var checkpoint=projectedArc.get(root);
+        if(g==null || blocked.containsKey(root) || ledger.arrivals.containsKey(root)) return null;
+        return g.problem()==null && checkpoint!=null && checkpoint.generation()==g.generation() && checkpoint.game()>g.game()
+                && ledger.projectedThrough.getOrDefault(root,-1L)==ledger.serial ? checkpoint : g;
     }
 
     boolean owns(long id) {

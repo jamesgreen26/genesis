@@ -102,7 +102,7 @@ public final class OrbitalSystem {
         return bodies.get(id);
     }
 
-    String rootId(String id) {
+    public String rootId(String id) {
         return rootIds.get(id);
     }
 

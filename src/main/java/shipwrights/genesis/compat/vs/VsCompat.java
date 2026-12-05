@@ -1,6 +1,8 @@
 package shipwrights.genesis.compat.vs;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.player.Player;
+import org.joml.Vector3d;
 import net.minecraft.server.level.ServerLevel;
 import shipwrights.genesis.content.navigation.NavigationProjector;
 import com.mojang.logging.LogUtils;
@@ -27,6 +29,17 @@ import shipwrights.genesis.space.travel.CelestialTravelEvent;
 /// {@link shipwrights.genesis.compat.Compat}), so this package alone may use its classes
 public final class VsCompat {
     static volatile ShipOrbitGravity gravityService;
+
+    public static void projectorControl(ServerLevel level,NavigationProjector p,Player player,int control,int direction) {
+        var service=gravityService;
+        if(service==null || !level.mayInteract(player,p.getBlockPos())) return;
+        var pos=p.getBlockPos(); var ship=VSGameUtilsKt.getShipManagingPos(level,pos);
+        var centre=new Vector3d(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5);
+        if(ship!=null) ship.getShipToWorld().transformPosition(centre);
+        if(player.getEyePosition().distanceToSqr(centre.x,centre.y,centre.z)>Math.pow(player.getBlockReach()+Math.sqrt(3)/2,2)) return;
+        String target=control==2?service.navigation.nextTarget(p.target,direction,ship==null?Long.MIN_VALUE:ship.getId()):p.target;
+        p.change(control,direction,target);
+    }
 
     public static void registerProjector(ServerLevel level, NavigationProjector projector) {
         if (gravityService != null) gravityService.navigation.register(projector);

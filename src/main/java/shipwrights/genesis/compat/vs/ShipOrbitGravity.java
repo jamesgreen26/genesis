@@ -35,6 +35,8 @@ import shipwrights.genesis.space.math.OBB;
 import shipwrights.genesis.space.math.TravelSweep;
 import shipwrights.genesis.space.travel.CelestialTravel;
 
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -231,11 +233,25 @@ final class ShipOrbitGravity {
     private CelestialMotion motion;
     private OrbitalClock.Publication publication;
 
-    private final Map<Long, Sample> samples = new HashMap<>();
+    private final NavigableMap<Long,StateVector> fixedShips=new TreeMap<>();
+    private final NavigableMap<Long, Sample> samples = new TreeMap<>();
     private long sequence;
+    double elapsed;
 
     record Sample(Epoch start, long day, boolean cycling, String primary, StateVector actual, StateVector reference, long sequence, double dt, long landingSource, StateVector landingSeed, double jumpDelta, double rate, boolean rebased, Vector3dc residual) {}
 
+    synchronized Long neighbour(long id, boolean next) {
+        Long result=null;
+        for(Long candidate:new Long[]{next?samples.higherKey(id):samples.lowerKey(id),next?fixedShips.higherKey(id):fixedShips.lowerKey(id),coast.navigationNeighbour(id,next)}) {
+            if(candidate!=null && (result==null || (next?candidate<result:candidate>result))) result=candidate;
+        }
+        return result;
+    }
+    synchronized StateVector navigationState(long id,long sequence) {
+        if (this.sequence!=sequence || coast.owns(id)) return null;
+        var s=samples.get(id);
+        return s==null ? fixedShips.get(id) : s.sequence()==sequence?s.reference():null;
+    }
     synchronized Sample sample(long id) { return samples.get(id); }
 
     synchronized NavigationSeed navigation(long id) {
@@ -470,6 +486,7 @@ final class ShipOrbitGravity {
             clock.restart(pending.epoch, publication);
         }
         var interval = clock.sample(publication, event.getDelta());
+        elapsed += event.getDelta();
         physicalStep = interval;
         travelStep = jumping || awaitingLandingClock ? null : interval;
         Epoch epoch = interval.start();
@@ -483,11 +500,12 @@ final class ShipOrbitGravity {
             if (body == null || body.isStatic() || !acknowledged(body, launch)) waiting.addAll(launch.group);
         }
         Set<Long> active = new HashSet<>();
+        fixedShips.clear();
         for (PhysShip body : world.getAllPhysShips()) {
             long id = ShipConnections.ANCHOR;
             try {
                 id = body.getId();
-                if (body.isStatic()) continue;
+                if (body.isStatic()) { fixedShips.put(id,new StateVector(body.getKinematics().getPosition(),new Vector3d())); continue; }
                 active.add(id);
                 physicsBodies.put(id, body);
                 if (coast.owns(id)) {coast.observeProjection(body,revisions==null?0:revisions.read(body));ships.remove(id);samples.remove(id);continue;}

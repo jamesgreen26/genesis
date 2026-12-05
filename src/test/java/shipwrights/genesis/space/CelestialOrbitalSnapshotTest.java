@@ -16,6 +16,7 @@ import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.MinecraftBootstrap;
 import shipwrights.genesis.space.orbit.Epoch;
 import shipwrights.genesis.space.orbit.OrbitJump;
+import shipwrights.genesis.space.orbit.NavigationView;
 import shipwrights.genesis.space.orbit.PatchedConicPropagator;
 import shipwrights.genesis.space.orbit.StateVector;
 
@@ -330,6 +331,24 @@ class CelestialOrbitalSnapshotTest {
         var initial = new StateVector(new Vector3d(120, 0, 0), new Vector3d(0, 0, 2));
         var result = PatchedConicPropagator.advance(snapshot.system(), snapshot, Optional.of(STAR.toString()), initial, 0, 1, 100);
         assertEquals(PatchedConicPropagator.Status.COMPLETE, result.status(), result::diagnostic);
+    }
+
+    @Test
+    void systemViewMapsTheMoonAfterAddingItsParentPosition() {
+        fixed(STAR);
+        register(PLANET, orbit(STAR, 120000, 4600000, 0, 0));
+        register(MOON, orbit(PLANET, 6000, 184329, 0, 0));
+        var model=build(500);
+        var view=new NavigationView(NavigationView.Zoom.SYSTEM, Optional.of(STAR.toString()),
+                new StateVector(new Vector3d(),new Vector3d()), 262144,1.5);
+        for(int ticks=0;ticks<4600000;ticks+=31337) {
+            var t=Epoch.ofTicks(ticks);
+            var planet=model.position(PLANET.toString(),t);
+            var moon=model.position(MOON.toString(),t);
+            assertEquals(6000,planet.distance(moon),1e-7);
+            var a=view.position(planet,model,t); var b=view.position(moon,model,t);
+            assertTrue(a.dot(b)>0 && a.distance(b)<.06*a.length());
+        }
     }
 
     private CelestialOrbitalSnapshot build(double fallback) {

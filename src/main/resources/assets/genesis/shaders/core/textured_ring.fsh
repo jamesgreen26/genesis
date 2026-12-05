@@ -1,5 +1,7 @@
 #version 150
 
+#moj_import <genesis:projection_tint.glsl>
+
 #moj_import <genesis:dither.glsl>
 #moj_import <genesis:shadow_volumes.glsl>
 
@@ -141,4 +143,5 @@ void main() {
 
     // Premultiplied, so the dithering isn't faded out along with the ring
     fragColor = vec4(dither(blended.rgb * lighting), blended.a);
+    fragColor = projectionTint(fragColor);
 }

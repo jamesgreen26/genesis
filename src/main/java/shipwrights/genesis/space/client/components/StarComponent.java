@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -75,6 +74,7 @@ public record StarComponent(
         // The camera in the star's own rotated space
         Vector3f cameraPosition = rotation.conjugate(new Quaternionf()).transform(position.negate(new Vector3f()));
 
+        context.setProjectionTint(sunShader);
         ShaderInstance shader = sunShader;
         shader.safeGetUniform("CameraPosition").set(cameraPosition.x, cameraPosition.y, cameraPosition.z);
         shader.safeGetUniform("HalfSize").set(halfSize);
@@ -82,7 +82,7 @@ public record StarComponent(
         shader.safeGetUniform("Color1").set(red(color1), green(color1), blue(color1));
         shader.safeGetUniform("Opacity").set(opacity);
 
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource bufferSource = context.buffers();
         VertexConsumer buffer = bufferSource.getBuffer(RenderTypes.STAR);
 
         Matrix4f matrix = new Matrix4f(context.poseStack().last().pose())

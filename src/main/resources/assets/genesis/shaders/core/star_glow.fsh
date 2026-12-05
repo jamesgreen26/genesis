@@ -1,5 +1,7 @@
 #version 150
 
+#moj_import <genesis:projection_tint.glsl>
+
 #moj_import <genesis:dither.glsl>
 
 in vec4 v_color;
@@ -18,4 +20,5 @@ void main() {
 
     // Premultiplied, so the dithering isn't faded out along with the glow
     frag_color = vec4(dither(color * alpha), alpha);
+    frag_color = projectionTint(frag_color);
 }

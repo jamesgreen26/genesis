@@ -1,5 +1,7 @@
 #version 150
 
+#moj_import <genesis:projection_tint.glsl>
+
 #moj_import <genesis:dither.glsl>
 #moj_import <genesis:shadow_volumes.glsl>
 
@@ -36,7 +38,7 @@ void main() {
     // A shadow takes away the star's light and leaves the rest
     ndotl *= 1.0 - SHADOW_STRENGTH * shadowCoverage(surfacePos - ShadowOrigin);
 
-    float lighting = clamp(AMBIENT_LIGHT + ndotl, 0.0, 1.0);
+    float lighting = clamp(AMBIENT_LIGHT + 0.20 * ProjectionTint + ndotl, 0.0, 1.0);
 
     vec3 litTexColor = texColor.rgb * lighting;
 
@@ -47,4 +49,5 @@ void main() {
     // Planets are always fully opaque
     frag_color = vec4(dither(litTexColor), 1.0);
     // Depth is set by the depth range the celestial is drawn with
+    frag_color = projectionTint(frag_color);
 }

@@ -2,6 +2,9 @@ package shipwrights.genesis.space.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.Registry;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -28,18 +31,27 @@ public record CelestialRenderContext(
         PoseStack poseStack,
         Vec3 cameraPosition,
         @Nullable ClientLevel clientLevel,
-        Supplier<CelestialShadowSet> shadowSet
+        Supplier<CelestialShadowSet> shadowSet,
+        @Nullable MultiBufferSource.BufferSource projectionBuffers
 ) {
     /// Without any shadows, as when the celestial's placement is all that's wanted
     public CelestialRenderContext(Celestial toRender, Registry<Celestial> celestials, VantagePoint vantagePoint, Time time,
                                   PoseStack poseStack, Vec3 cameraPosition, @Nullable ClientLevel clientLevel) {
-        this(toRender, celestials, vantagePoint, time, poseStack, cameraPosition, clientLevel, () -> CelestialShadowSet.NONE);
+        this(toRender, celestials, vantagePoint, time, poseStack, cameraPosition, clientLevel, () -> CelestialShadowSet.NONE, null);
     }
 
     /// The same, with {@code shadowSet} for its shadows
     public CelestialRenderContext withShadows(Supplier<CelestialShadowSet> shadowSet) {
         return new CelestialRenderContext(toRender, celestials, vantagePoint, time, poseStack, cameraPosition, clientLevel,
-                shadowSet);
+                shadowSet, projectionBuffers);
+    }
+
+    public MultiBufferSource.BufferSource buffers() {
+        return projectionBuffers == null ? Minecraft.getInstance().renderBuffers().bufferSource() : projectionBuffers;
+    }
+
+    public void setProjectionTint(ShaderInstance shader) {
+        shader.safeGetUniform("ProjectionTint").set(projectionBuffers == null ? 0f : 1f);
     }
 
     /// The shadows that fall on the celestial and everything its components draw around it, worked out the first time

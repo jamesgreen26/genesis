@@ -1,5 +1,7 @@
 #version 150
 
+#moj_import <genesis:projection_tint.glsl>
+
 #moj_import <genesis:dither.glsl>
 #moj_import <genesis:shadow_volumes.glsl>
 
@@ -244,4 +246,5 @@ void main() {
     //frag_color = vec4(localRayDir * 0.5 + 0.5,0.3);
 
     //frag_color = vec4((v_entry_position + v_half_size) / (v_half_size * 2.0),0.5);
+    frag_color = projectionTint(frag_color);
 }

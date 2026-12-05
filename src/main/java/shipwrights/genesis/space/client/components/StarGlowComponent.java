@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -92,6 +91,7 @@ public record StarGlowComponent(
             g = Mth.lerp(skyBrightness, g, green(skyColor));
             b = Mth.lerp(skyBrightness, b, blue(skyColor));
         }
+        if (context.projectionBuffers() != null) alpha = (float) opacity;
         alpha *= context.weatherVisibility();
         if (alpha <= 0.001f) return;
 
@@ -102,10 +102,15 @@ public record StarGlowComponent(
         Vector3d upPerp = right.cross(toStar, new Vector3d()).normalize();
         Vector3d center = new Vector3d(toStar).mul(DRAW_DISTANCE);
         double discRadius = radius * DRAW_DISTANCE / distance;
+        if (context.projectionBuffers() != null) {
+            center.set(toStar).mul(distance);
+            discRadius = Math.min(radius, context.toRender().size() * 1.65);
+        }
 
+        context.setProjectionTint(glowShader);
         glowShader.safeGetUniform("BaseAlpha").set(alpha);
 
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource bufferSource = context.buffers();
         VertexConsumer buffer = bufferSource.getBuffer(RenderTypes.GLOW);
         Matrix4f matrix = context.poseStack().last().pose();
 

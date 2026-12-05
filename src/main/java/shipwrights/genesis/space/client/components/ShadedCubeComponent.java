@@ -2,11 +2,9 @@ package shipwrights.genesis.space.client.components;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.serialization.Codec;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -34,7 +32,6 @@ import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.Daylight;
 import shipwrights.genesis.space.Time;
 import shipwrights.genesis.space.VantagePoint;
-import shipwrights.genesis.space.client.BlendedShaderInstance;
 import shipwrights.genesis.space.client.CelestialPlacement;
 import shipwrights.genesis.space.client.CelestialRenderContext;
 import shipwrights.genesis.space.client.CelestialVisualizer;
@@ -65,6 +62,13 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
 
     private static final ConcurrentHashMap<ResourceLocation, RenderType> TEXTURED_RENDER_TYPES = new ConcurrentHashMap<>();
 
+    private static final ConcurrentHashMap<ResourceLocation, RenderType> PROJECTED_TYPES = new ConcurrentHashMap<>();
+
+    private static void clearTextures() {
+        TEXTURED_RENDER_TYPES.clear();
+        PROJECTED_TYPES.clear();
+    }
+
     @SubscribeEvent
     public static void registerShaders(RegisterShadersEvent event) throws IOException {
         event.registerShader(new ShaderInstance(event.getResourceProvider(), GenesisMod.id("planet_textured"),
@@ -74,9 +78,9 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
         // Textured render types check whether an emissive texture exists, so must be rebuilt when resource packs change
-        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> TEXTURED_RENDER_TYPES.clear());
+        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> clearTextures());
         // Likewise when an editor puts textures in place to preview them
-        CelestialVisualizer.onTexturesChanged(TEXTURED_RENDER_TYPES::clear);
+        CelestialVisualizer.onTexturesChanged(ShadedCubeComponent::clearTextures);
     }
 
     @Override
@@ -110,6 +114,10 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
 
     @Override
     public void render(CelestialRenderContext context) {
+        if (context.projectionBuffers() != null) {
+            renderCube(context);
+            return;
+        }
         try {
             renderCube(context);
         } finally {
@@ -138,24 +146,25 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
 
         Vector3d lightDir = new Vector3d(position).sub(starPosition.get())
                 .rotate(vantagePoint.getRotation().conjugate(new Quaterniond()));
+        context.setProjectionTint(texturedShader);
         ShaderInstance shader = texturedShader;
         shader.safeGetUniform("LightDirection").set((float) lightDir.x, (float) lightDir.y, (float) lightDir.z);
 
         CelestialPlacement placement = CelestialPlacement.of(context);
         ResourceLocation id = registry.getKey(toRender);
-        renderCubeAt(id, shadows, context.poseStack(), placement.position(), placement.halfExtent(), placement.rotation());
+        renderCubeAt(id, shadows, context, placement.position(), placement.halfExtent(), placement.rotation());
     }
 
-    private static void renderCubeAt(ResourceLocation planetID, List<ShadowVolume> shadows, PoseStack poseStack,
+    private static void renderCubeAt(ResourceLocation planetID, List<ShadowVolume> shadows, CelestialRenderContext context,
                                      Vector3dc position, double halfExtent, Quaterniondc localRotation) {
         // Get the texture for this planet
         ResourceLocation textureLocation = textureLocation(planetID);
 
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
-        var renderType = getTexturedRenderType(textureLocation);
+        MultiBufferSource.BufferSource bufferSource = context.buffers();
+        var renderType = getTexturedRenderType(textureLocation, context.projectionBuffers() != null);
         VertexConsumer buffer = bufferSource.getBuffer(renderType);
 
-        Matrix4f matrix = new Matrix4f(poseStack.last().pose())
+        Matrix4f matrix = new Matrix4f(context.poseStack().last().pose())
                 .translate((float) position.x(), (float) position.y(), (float) position.z());
         Quaternionf rotation = new Quaternionf(localRotation);
         matrix.rotate(rotation);
@@ -174,7 +183,7 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
 
         // End batch to flush planet rendering
         bufferSource.endBatch(renderType);
-        bufferSource.endBatch();
+        if (context.projectionBuffers() == null) bufferSource.endBatch();
     }
 
     /// A face from its corners: bottom left, bottom right, top right and top left as the texture has them
@@ -215,14 +224,14 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
     /// rendered unaffected by lighting.
     ///
     /// @param textureLocation the texture location, without the {@code textures/} prefix or {@code .png} extension
-    private static RenderType getTexturedRenderType(ResourceLocation textureLocation) {
-        return TEXTURED_RENDER_TYPES.computeIfAbsent(textureLocation, loc -> {
+    private static RenderType getTexturedRenderType(ResourceLocation textureLocation, boolean projected) {
+        return (projected ? PROJECTED_TYPES : TEXTURED_RENDER_TYPES).computeIfAbsent(textureLocation, loc -> {
             ResourceLocation fullTexturePath = loc.withPath(path -> "textures/" + path + ".png");
             ResourceLocation emissiveTexturePath = loc.withPath(path -> "textures/" + path + "_emissive.png");
             if (!TextureSlot.exists(emissiveTexturePath)) {
                 emissiveTexturePath = NO_EMISSIVE_TEXTURE;
             }
-            return RenderTypes.textured(loc, fullTexturePath, emissiveTexturePath);
+            return RenderTypes.textured(loc, fullTexturePath, emissiveTexturePath, projected);
         });
     }
 
@@ -234,13 +243,13 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
             super(name, format, mode, bufferSize, affectsCrumbling, sortOnUpload, setupState, clearState);
         }
 
-        static RenderType textured(ResourceLocation id, ResourceLocation texture, ResourceLocation emissiveTexture) {
+        static RenderType textured(ResourceLocation id, ResourceLocation texture, ResourceLocation emissiveTexture, boolean projected) {
             return create("genesis_shaded_cube_" + id.getNamespace() + "_" + id.getPath().replace("/", "_"),
                     DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL, VertexFormat.Mode.QUADS, 256, false, false, CompositeState.builder()
                             .setShaderState(new ShaderStateShard(() -> texturedShader))
-                            .setTransparencyState(NO_TRANSPARENCY)
+                            .setTransparencyState(projected ? PremultipliedTransparency.TRANSLUCENT : NO_TRANSPARENCY)
                             .setDepthTestState(LEQUAL_DEPTH_TEST)
-                            .setWriteMaskState(COLOR_DEPTH_WRITE)
+                            .setWriteMaskState(projected ? COLOR_WRITE : COLOR_DEPTH_WRITE)
                             .setCullState(CULL)
                             .setTextureState(MultiTextureStateShard.builder()
                                     .add(texture, false, false)
