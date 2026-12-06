@@ -16,6 +16,7 @@ import shipwrights.genesis.space.orbit.EventFinder;
 import shipwrights.genesis.space.orbit.NavigationForecast;
 import shipwrights.genesis.space.orbit.NavigationForecast.Marker;
 import shipwrights.genesis.space.orbit.NavigationForecast.End;
+import shipwrights.genesis.space.orbit.NavigationForecast.Preview;
 import shipwrights.genesis.space.orbit.NavigationForecast.Path;
 import shipwrights.genesis.space.orbit.NavigationForecast.Point;
 
@@ -35,9 +36,10 @@ public record NavigationPacket(ResourceLocation dimension, BlockPos pos, long ti
     public static final int MAX_BYTES = 4096;
 
     public NavigationPacket {
-        int header = 80 + scene.reserved() + dimension.toString().getBytes(StandardCharsets.UTF_8).length
+        int header = 82 + scene.reserved() + dimension.toString().getBytes(StandardCharsets.UTF_8).length
                 + primary.getBytes(StandardCharsets.UTF_8).length;
         for (var marker : path.markers()) header += 6 + marker.body().getBytes(StandardCharsets.UTF_8).length;
+        header += 8 * path.previews().size();
         int limit = Math.max(0, (MAX_BYTES - header) / 16);
         End limitReason = End.PACKET;
         for (int i = 0; i < Math.min(limit, path.points().size()); i++) {
@@ -54,7 +56,8 @@ public record NavigationPacket(ResourceLocation dimension, BlockPos pos, long ti
         int count = limit;
         if (path.points().size() > limit)
             path = new Path(path.points().subList(0, limit),
-                    path.markers().stream().filter(marker -> marker.point() < count).toList(), limitReason);
+                    path.markers().stream().filter(marker -> marker.point() < count).toList(), limitReason,
+                    path.previews().stream().filter(p -> p.point() < count).toList());
     }
 
     public void encode(FriendlyByteBuf b) {
@@ -75,6 +78,9 @@ public record NavigationPacket(ResourceLocation dimension, BlockPos pos, long ti
                     .writeFloat((float) (p.x() / range))
                     .writeFloat((float) (p.y() / range))
                     .writeFloat((float) (p.z() / range));
+        b.writeVarInt(path.previews().size());
+        for (var p : path.previews())
+            b.writeShort(p.point() | (p.start() ? 256 : 0)).writeShort(p.x()).writeShort(p.y()).writeShort(p.z());
         b.writeVarInt(path.markers().size());
         for (var m : path.markers()) {
             b.writeVarInt(m.point());
@@ -108,6 +114,15 @@ public record NavigationPacket(ResourceLocation dimension, BlockPos pos, long ti
             points.add(new Point(t, x, y, z));
             previous = t;
         }
+        int previewCount = b.readVarInt();
+        if (previewCount < 0 || previewCount > NavigationForecast.MAX_POINTS - size)
+            throw new DecoderException("Invalid preview count");
+        var previews = new ArrayList<Preview>(previewCount);
+        for (int i = 0; i < previewCount; i++) {
+            int index = b.readUnsignedShort();
+            if (index >= 512 || (index & 255) >= size) throw new DecoderException("Invalid preview point");
+            previews.add(new Preview(index & 255, (index & 256) != 0, b.readShort(), b.readShort(), b.readShort()));
+        }
         int count = b.readVarInt();
         if (count < 0 || count > NavigationForecast.MAX_EVENTS) throw new DecoderException("Invalid event count");
         var markers = new ArrayList<Marker>(count);
@@ -117,7 +132,7 @@ public record NavigationPacket(ResourceLocation dimension, BlockPos pos, long ti
             markers.add(new Marker(point, b.readEnum(EventFinder.Kind.class), b.readUtf(128)));
         }
         return new NavigationPacket(
-                dim, pos, tick, ship, sky, cycling, primary, range, new Path(points, markers, end), scene);
+                dim, pos, tick, ship, sky, cycling, primary, range, new Path(points, markers, end, previews), scene);
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {

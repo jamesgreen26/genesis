@@ -14,6 +14,7 @@ import shipwrights.genesis.space.orbit.NavigationForecast.Path;
 import shipwrights.genesis.space.orbit.NavigationForecast.Point;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,6 +44,24 @@ class NavigationPacketTest {
                 assertEquals(2.5, p.y());
                 assertEquals(5, p.z());
             }
+        } finally {
+            bytes.release();
+        }
+    }
+
+    @Test
+    void previewSegmentsSurviveTheWireWithTheirHandoffIndex() {
+        var points = List.of(new Point(0, 0, 0, 0), new Point(1, 2, 3, 4), new Point(2, 4, 5, 6));
+        var preview = List.of(new NavigationForecast.Preview(1, true, (short) 123, (short) -93, (short) 5),
+                new NavigationForecast.Preview(2, false, (short) 200, (short) -90, (short) 6));
+        var path = new Path(points, List.of(new Marker(1, EventFinder.Kind.ENTRY, "moon")),
+                NavigationForecast.End.HORIZON, preview);
+        var packet = new NavigationPacket(
+                ResourceLocation.parse("genesis:space"), BlockPos.ZERO, 1, 1, Epoch.at(0), true, "star", 10, path);
+        var bytes = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            packet.encode(bytes);
+            assertEquals(preview, NavigationPacket.decode(bytes).path().previews());
         } finally {
             bytes.release();
         }

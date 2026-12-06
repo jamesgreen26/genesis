@@ -39,6 +39,17 @@ class OrreryRibbonTest {
     }
 
     @Test
+    void croppedStripKeepsPerStationAlphaAcrossItsBevel() {
+        var alphas = new ArrayList<List<Double>>();
+        var strip = new OrreryRibbon(new Vector3d(0, 0, 4), .02,
+                (a, b, c, d, lo, hi) -> alphas.add(List.of(lo, hi)));
+        strip.add(new Vector3d(), new Vector3d(1, 0, 0), 1, .5);
+        strip.add(new Vector3d(1, 0, 0), new Vector3d(1, 1, 0), .5, 0);
+        strip.end();
+        assertEquals(List.of(List.of(.5, .5), List.of(1d, .5), List.of(.5, 0d)), alphas);
+    }
+
+    @Test
     void rimClipsAcrossAndRejectsOutside() {
         var chord = OrreryRibbon.clip(new Vector3d(-3,0,0), new Vector3d(3,0,0),1.44);
         assertNotNull(chord); assertTrue(chord.exit());

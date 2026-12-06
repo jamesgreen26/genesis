@@ -5,10 +5,12 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.MultiBufferSource;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Quaternionf;
 import java.util.List;
+import java.util.OptionalDouble;
 
 final class OrreryGeometry extends RenderType {
     private OrreryGeometry(String name, VertexFormat f, VertexFormat.Mode m, int size, boolean crumble, boolean sort,
@@ -16,6 +18,17 @@ final class OrreryGeometry extends RenderType {
         super(name, f, m, size, crumble, sort, setup, end);
     }
     static final int VESSEL = 0x9bffff;
+    static final RenderType LINES = create("orrery_lines", DefaultVertexFormat.POSITION_COLOR_NORMAL,
+            VertexFormat.Mode.LINES, 256, false, false,
+            CompositeState.builder()
+                    .setShaderState(RENDERTYPE_LINES_SHADER)
+                    .setLineState(new LineStateShard(OptionalDouble.empty()))
+                    .setDepthTestState(LEQUAL_DEPTH_TEST)
+                    .setWriteMaskState(COLOR_WRITE)
+                    .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setCullState(NO_CULL)
+                    .createCompositeState(false));
+    private static final RenderType DISC = material("orrery_disc", false);
     static final RenderType LIGHT = material("orrery_light", true);
     private static RenderType material(String name, boolean additive) {
         return create(name, DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 16384, false, !additive,
@@ -25,35 +38,51 @@ final class OrreryGeometry extends RenderType {
                         .setWriteMaskState(COLOR_WRITE)
                         .setTransparencyState(additive ? LIGHTNING_TRANSPARENCY : TRANSLUCENT_TRANSPARENCY)
                         .setCullState(NO_CULL)
-                        .setOutputState(ITEM_ENTITY_TARGET)
                         .createCompositeState(false));
     }
     static OrreryRibbon ribbon(PoseStack pose, VertexConsumer out, double width, int colour, int alpha) {
         var eye = new Vector3d(pose.last().pose().origin(new Vector3f()));
-        return new OrreryRibbon(eye, width, (a, b, c, d) -> {
-            for (var v : List.of(a, b, c, d)) vertex(pose, out, v.x(), v.y(), v.z(), colour, alpha);
+        return new OrreryRibbon(eye, width, (a, b, c, d, lo, hi) -> {
+            vertex(pose, out, a.x(), a.y(), a.z(), colour, (int) (alpha * lo));
+            vertex(pose, out, b.x(), b.y(), b.z(), colour, (int) (alpha * lo));
+            vertex(pose, out, c.x(), c.y(), c.z(), colour, (int) (alpha * hi));
+            vertex(pose, out, d.x(), d.y(), d.z(), colour, (int) (alpha * hi));
         });
     }
-    static void beacon(PoseStack pose, VertexConsumer out, Vector3d at, double radius, int colour) {
+    static void beacon(PoseStack pose, MultiBufferSource buffers, Vector3d at, double radius, int colour, boolean own) {
         pose.pushPose();
         pose.translate(at.x, at.y * .45, at.z);
         pose.mulPose(pose.last().pose().getNormalizedRotation(new Quaternionf()).invert());
-        for (int i = 0; i < 24; i++) {
-            double from = i * Math.PI / 12, to = (i + 1) * Math.PI / 12;
-            discBand(pose, out, 0, radius, from, to, colour, 150);
-            discBand(pose, out, radius * 1.12, radius * 1.32, from, to, colour, 200);
+        var disc = buffers.getBuffer(DISC);
+        var points = new Vector3d[24];
+        for (int i = 0; i < points.length; i++) {
+            double theta = i * Math.PI * 2 / points.length;
+            points[i] = new Vector3d(Math.cos(theta) * radius, Math.sin(theta) * radius, 0);
         }
+        for (int i = 0; i < points.length; i++) {
+            var a = points[i];
+            var b = points[(i + 1) % points.length];
+            int alpha = own ? 248 : 170;
+            vertex(pose, disc, 0, 0, 0, 0xffffff, alpha);
+            vertex(pose, disc, a.x, a.y, 0, 0xffffff, alpha);
+            vertex(pose, disc, b.x, b.y, 0, 0xffffff, alpha);
+            vertex(pose, disc, 0, 0, 0, 0xffffff, alpha);
+        }
+        var material = buffers.getBuffer(LIGHT);
+        var glow = ribbon(pose, material, radius * .29, colour, 60);
+        var edge = ribbon(pose, material, radius * .14, colour, own ? 185 : 125);
+        for (var p : points) p.mul(1.12, 1.12 / .45, 1);
+        for (int i = 0; i < points.length; i++) {
+            var a = points[i];
+            var b = points[(i + 1) % points.length];
+            glow.add(a, b);
+            edge.add(a, b);
+        }
+        glow.close();
+        edge.close();
         pose.popPose();
     }
 
-    private static void discBand(PoseStack pose, VertexConsumer out, double inner, double outer,
-                                 double from, double to, int colour, int alpha) {
-        double x = Math.cos(from), y = Math.sin(from), u = Math.cos(to), v = Math.sin(to);
-        vertex(pose, out, x * inner, y * inner, 0, colour, alpha);
-        vertex(pose, out, x * outer, y * outer, 0, colour, alpha);
-        vertex(pose, out, u * outer, v * outer, 0, colour, alpha);
-        vertex(pose, out, u * inner, v * inner, 0, colour, alpha);
-    }
     static final double DATUM = -.31;
     static void arc(PoseStack stack, VertexConsumer out, double radius, double width, double y, double from, double to,
             int colour, int alpha) {

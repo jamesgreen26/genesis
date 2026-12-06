@@ -13,6 +13,7 @@ import shipwrights.genesis.network.NavigationScene.Kind;
 import shipwrights.genesis.network.NavigationScene.Pip;
 import shipwrights.genesis.space.Celestial;
 import shipwrights.genesis.space.CelestialOrbitalSnapshot;
+import shipwrights.genesis.space.OrbitingTransformProvider;
 import shipwrights.genesis.space.Time;
 import shipwrights.genesis.space.VantagePoint;
 import shipwrights.genesis.space.client.components.StarGlowComponent;
@@ -21,11 +22,13 @@ import shipwrights.genesis.space.orbit.NavigationView.Zoom;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Map;
 
 final class OrreryCelestials {
     private final MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(new BufferBuilder(16384));
 
-    void draw(PoseStack pose, Registry<Celestial> registry, NavigationPacket frame) {
+    void draw(PoseStack pose, Registry<Celestial> registry, NavigationPacket frame, boolean visibility,
+            Map<Pip, Double> hitRadii) {
         var eye = new Vector3d(pose.last().pose().origin(new Vector3f()));
         var time = CelestialOrbitalSnapshot.time(frame.sky());
         var visualizers = CelestialVisualizer.REGISTRY.registry();
@@ -56,22 +59,48 @@ final class OrreryCelestials {
                     pip, Math.max(.012, Math.min(.225 * symbol, Math.max(.115 * symbol, .55 * Math.sqrt(geometric)))));
         }
         var fitted = new HashMap<>(radii);
-        for (var a : bodies)
-            for (var other : bodies)
-                if (a != other && radii.containsKey(a) && radii.containsKey(other)) {
-                    double sum = radii.get(a) + radii.get(other);
-                    double gap = position(a).distance(position(other));
-                    fitted.merge(a, radii.get(a) * Math.min(1, .48 * gap / sum), Math::min);
-                }
+        if (visibility) {
+            double largestPlanet = 0;
+            for (var pip : bodies) {
+                var body = registry.get(ResourceLocation.parse(pip.id()));
+                if (body != null && pip.kind() == Kind.BODY) largestPlanet = Math.max(largestPlanet, body.size());
+            }
+            for (var pip : bodies) {
+                var body = registry.get(ResourceLocation.parse(pip.id()));
+                if (body == null) continue;
+                Celestial parent = body.transformProvider() instanceof OrbitingTransformProvider orbit
+                        ? registry.get(orbit.parentId())
+                        : null;
+                fitted.put(pip,
+                        visibilityRadius(pip.kind() == Kind.STAR, parent != null && !parent.castsLight(), body.size(),
+                                largestPlanet, parent == null ? body.size() : parent.size()));
+            }
+        } else {
+            for (var a : bodies)
+                for (var other : bodies)
+                    if (a != other && radii.containsKey(a) && radii.containsKey(other)) {
+                        double sum = radii.get(a) + radii.get(other);
+                        double gap = position(a).distance(position(other));
+                        fitted.merge(a, radii.get(a) * Math.min(1, .48 * gap / sum), Math::min);
+                    }
+        }
         for (var pip : bodies) {
             var id = ResourceLocation.tryParse(pip.id());
             if (id == null) continue;
             var body = registry.get(id);
             var visualizer = visualizers.get(id);
             if (body == null || visualizer == null || !(body.size() > 0)) continue;
+            hitRadii.put(pip, fitted.getOrDefault(pip, .012));
             drawBody(pose, registry, time, eye, pip, body, visualizer, frame.scene().zoom() == Zoom.SYSTEM,
                     fitted.getOrDefault(pip, .012));
         }
+    }
+
+    static double visibilityRadius(
+            boolean star, boolean satellite, double size, double largestPlanet, double parentSize) {
+        if (star) return .115;
+        double ratio = Math.min(1, size / Math.max(1, satellite ? parentSize : largestPlanet));
+        return satellite ? .042 + .020 * Math.sqrt(ratio) : .075 + .023 * Math.cbrt(ratio);
     }
 
     private void drawBody(PoseStack pose, Registry<Celestial> registry, Time time, Vector3d eye, Pip pip,

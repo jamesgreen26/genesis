@@ -178,7 +178,10 @@ final class NavigationTracking {
             var member = g == null || g.members().size() > 64
                     ? null
                     : g.members().stream().filter(m -> m.id() == id).findFirst().orElse(null);
-            result.add(new NavigationSurvey.Vessel(id, gravity.navigationState(id, seed.sequence()), g, member, game));
+            var state = gravity.navigationState(id, seed.sequence());
+            var sample = state == null ? null : gravity.sample(id);
+            result.add(new NavigationSurvey.Vessel(id, state, g, member, game,
+                    g != null ? g.arc().primary() : Optional.ofNullable(sample == null ? null : sample.primary())));
         }
         return List.copyOf(result);
     }
@@ -324,6 +327,7 @@ final class NavigationTracking {
         if (p.zoom == NavigationView.Zoom.PRIMARY && primary != null)
             displayRange = Math.min(displayRange, primary.soi());
         p.lastRange = displayRange;
+        displayRange /= p.magnification();
         var view = new NavigationView(p.zoom, centreId, new StateVector(anchor, new Vector3d()), displayRange,
                 Math.min(p.diameter, GenesisServerConfig.projectorDiameter()) * .5);
         var kinds = new LinkedHashMap<String, Kind>();
@@ -334,7 +338,8 @@ final class NavigationTracking {
             if (celestial.transformProvider() instanceof OrbitingTransformProvider orbit)
                 periods.put(body.id(),
                         new NavigationSurvey.Track(
-                                Math.abs(orbit.effectivePeriod(registry)) / 20, orbit.eccentricity() == 0));
+                                Math.abs(orbit.effectivePeriod(registry)) / 20, orbit.eccentricity() == 0,
+                                orbit.distance() * (1 + orbit.eccentricity())));
         }
         NavigationSurvey survey;
         synchronized (gravity) {

@@ -7,17 +7,24 @@ final class OrreryRibbon {
     interface Quads {
         void draw(Vector3dc a, Vector3dc b, Vector3dc c, Vector3dc d);
     }
+    interface ShadedQuads {
+        void draw(Vector3dc a, Vector3dc b, Vector3dc c, Vector3dc d, double startAlpha, double endAlpha);
+    }
     record Clip(Vector3d a, Vector3d b, boolean exit) {}
 
     private record Segment(Vector3d a, Vector3d b, Vector3d direction, double length, Vector3d[] offsets,
-            Vector3d[] start, Vector3d[] end) {}
+            Vector3d[] start, Vector3d[] end, double startAlpha, double endAlpha) {}
 
     private final Vector3dc eye;
-    private final Quads quads;
+    private final ShadedQuads quads;
     private final double width;
     private Segment first, previous;
 
     OrreryRibbon(Vector3dc eye, double width, Quads quads) {
+        this(eye, width, (a, b, c, d, lo, hi) -> quads.draw(a, b, c, d));
+    }
+
+    OrreryRibbon(Vector3dc eye, double width, ShadedQuads quads) {
         this.eye = eye;
         this.width = width;
         this.quads = quads;
@@ -37,6 +44,10 @@ final class OrreryRibbon {
     }
 
     void add(Vector3dc a, Vector3dc b) {
+        add(a, b, 1, 1);
+    }
+
+    void add(Vector3dc a, Vector3dc b, double startAlpha, double endAlpha) {
         var start = new Vector3d(a).mul(1, .45, 1);
         var end = new Vector3d(b).mul(1, .45, 1);
         var dir = end.sub(start, new Vector3d());
@@ -50,7 +61,8 @@ final class OrreryRibbon {
         if (side.lengthSquared() < 1e-12) dir.cross(1, 0, 0, side);
         side.normalize(width);
         var offsets = new Vector3d[] {side.negate(new Vector3d()), side};
-        var s = new Segment(start, end, dir, length, offsets, stations(start, offsets), stations(end, offsets));
+        var s = new Segment(start, end, dir, length, offsets, stations(start, offsets), stations(end, offsets),
+                startAlpha, endAlpha);
         if (previous != null && !connected(previous, s)) end();
         if (first == null)
             first = s;
@@ -84,10 +96,11 @@ final class OrreryRibbon {
             from.end[i] = to.start[i] = m.add(from.b);
         }
         for (int i = 0; i + 1 < from.end.length; i++)
-            quads.draw(from.end[i], from.end[i + 1], to.start[i + 1], to.start[i]);
+            quads.draw(from.end[i], from.end[i + 1], to.start[i + 1], to.start[i], from.endAlpha, to.startAlpha);
     }
     private void emit(Segment s) {
-        for (int i = 0; i + 1 < s.start.length; i++) quads.draw(s.start[i], s.start[i + 1], s.end[i + 1], s.end[i]);
+        for (int i = 0; i + 1 < s.start.length; i++)
+            quads.draw(s.start[i], s.start[i + 1], s.end[i + 1], s.end[i], s.startAlpha, s.endAlpha);
     }
     void close() {
         if (previous != null && previous != first && connected(previous, first)) join(previous, first);

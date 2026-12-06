@@ -34,7 +34,11 @@ public final class NavigationForecast {
         PRECISION,
         UNCERTAIN
     }
-    public record Path(List<Point> points, List<Marker> markers, End end) {
+    public record Preview(int point, boolean start, short x, short y, short z) {}
+    public record Path(List<Point> points, List<Marker> markers, End end, List<Preview> previews) {
+        public Path(List<Point> points, List<Marker> markers, End end) {
+            this(points, markers, end, List.of());
+        }
         public Path(List<Point> points, List<Marker> markers, boolean truncated) {
             this(points, markers, truncated ? End.UNCERTAIN : End.HORIZON);
         }
@@ -44,6 +48,7 @@ public final class NavigationForecast {
         public Path {
             points = List.copyOf(points);
             markers = List.copyOf(markers);
+            previews = List.copyOf(previews);
         }
     }
 
@@ -147,6 +152,11 @@ public final class NavigationForecast {
         return Double.isFinite(lower) ? Math.max(0, lower) : 0;
     }
 
+    private static Preview preview(int point, boolean start, Vector3d p) {
+        return new Preview(point, start, (short) Math.round(p.x * 32767), (short) Math.round(p.y * 32767),
+                (short) Math.round(p.z * 32767));
+    }
+
     private NavigationForecast() {}
 
     public static Path predict(OrbitalSystem system, CelestialMotion source, NavigationSeed seed, Shape hull,
@@ -165,6 +175,7 @@ public final class NavigationForecast {
         var motion = new ClockedMotion(source, start, seed.cycling() ? 1 : 0);
         var points = new ArrayList<Point>();
         var markers = new ArrayList<Marker>();
+        var previews = new ArrayList<Preview>();
         int[] remaining = {2048};
         var active = system.activeTravel(ARRIVAL_MARGIN);
         var initial = view.position(
@@ -247,8 +258,21 @@ public final class NavigationForecast {
                             reason[0] = End.PRECISION;
                             return false;
                         }
+                        boolean future = !markers.isEmpty() && owner.isPresent() && !owner.equals(view.centre());
+                        boolean restart = true;
+                        Vector3dc previewOrigin = future ? motion.position(owner.orElseThrow(), start) : null;
+                        if (future) {
+                            double previewSpeed = state.velocity().length() + a * span;
+                            maxDt = Math.min(maxDt, view.step(a, previewSpeed));
+                            var local = view.position(new Vector3d(previewOrigin).add(state.position()), motion, start)
+                                                .div(range);
+                            if (points.size() + previews.size() < MAX_POINTS && local.lengthSquared() <= 1) {
+                                previews.add(preview(points.size() - 1, true, local));
+                                restart = false;
+                            }
+                        }
                         for (double t = 0; t < end;) {
-                            if (points.size() == MAX_POINTS) {
+                            if (points.size() + previews.size() >= MAX_POINTS) {
                                 reason[0] = End.POINTS;
                                 return false;
                             }
@@ -258,8 +282,20 @@ public final class NavigationForecast {
                                 return false;
                             }
                             t = next;
-                            var p = view.position(global.apply(t).position(), motion, from.plus(t));
+                            var globalPosition = global.apply(t).position();
+                            var p = view.position(globalPosition, motion, from.plus(t));
                             points.add(new Point(from.since(start) + t, p.x(), p.y(), p.z()));
+                            if (future) {
+                                var local = new Vector3d(globalPosition)
+                                                    .sub(motion.position(owner.orElseThrow(), from.plus(t)))
+                                                    .add(previewOrigin);
+                                var q = view.position(local, motion, start).div(range);
+                                if (q.lengthSquared() <= 1 && points.size() + previews.size() < MAX_POINTS) {
+                                    previews.add(preview(points.size() - 1, restart, q));
+                                    restart = false;
+                                } else
+                                    restart = true;
+                            }
                         }
                         if (hit != null) {
                             markers.add(new Marker(points.size() - 1, EventFinder.Kind.ARRIVAL, hit.id()));
@@ -274,9 +310,9 @@ public final class NavigationForecast {
                         return true;
                     });
         } catch (CancellationException ex) {
-            return new Path(points, markers, reason[0]);
+            return new Path(points, markers, reason[0], previews);
         } catch (ArithmeticException ex) {
-            return new Path(points, markers, End.PRECISION);
+            return new Path(points, markers, End.PRECISION, previews);
         }
         if (reason[0] == End.HORIZON || reason[0] == End.PERIOD)
             reason[0] = switch (result.status()) {
@@ -285,6 +321,6 @@ public final class NavigationForecast {
                 case ARRIVAL, MINIMUM_RADIUS -> End.CONTACT;
                 default -> reason[0] == End.PERIOD && !markers.isEmpty() ? End.HORIZON : reason[0];
             };
-        return new Path(points, markers, reason[0]);
+        return new Path(points, markers, reason[0], previews);
     }
 }

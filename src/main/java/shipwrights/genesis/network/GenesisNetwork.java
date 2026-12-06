@@ -8,7 +8,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import shipwrights.genesis.GenesisMod;
 
 public final class GenesisNetwork {
-    private static final String PROTOCOL_VERSION = "6";
+    private static final String PROTOCOL_VERSION = "7";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             GenesisMod.id("main"), () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);

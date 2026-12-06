@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static shipwrights.genesis.space.orbit.EventFinder.Kind.ENTRY;
 import static shipwrights.genesis.space.orbit.EventFinder.Kind.EXIT;
@@ -73,6 +74,25 @@ class PatchedConicPropagatorTest {
         for (int i = 0; i < expected.size(); i++) {
             assertEquals(List.of(ENTRY, EXIT, EXIT).get(i), path.markers().get(i).kind());
             assertEquals(expected.get(i), path.points().get(path.markers().get(i).point()).time(), .05);
+        }
+    }
+
+    @Test
+    void encounterPreviewUsesTheNewPrimaryAtTheDisplayEpoch() {
+        var epoch=Epoch.at(0);
+        var seed=new NavigationSeed(1,1,1,epoch,true,Optional.of(PLANET),TRANSFER);
+        var hull=new NavigationForecast.Shape(OBB.createCube(1,new Quaterniond(),new Vector3d()),new Vector3d(),new Quaterniond(),new Vector3d());
+        var path=NavigationForecast.predict(SYSTEM,CENTERS,seed,hull,List.of(),PLANET_SOI,()->false);
+        var entry=path.markers().get(0); var exit=path.markers().get(1);
+        assertTrue(path.points().size()+path.previews().size()<=NavigationForecast.MAX_POINTS);
+        assertFalse(path.previews().isEmpty());
+        var moon=path.previews().stream().filter(p->p.point()>=entry.point() && p.point()<exit.point()).toList();
+        assertTrue(moon.size()>1); assertTrue(moon.get(0).start());
+        for(var q:moon) {
+            var point=path.points().get(q.point()); var t=epoch.plus(point.time());
+            var expected=new Vector3d(point.x(),point.y(),point.z()).add(CENTERS.position(PLANET,t)).sub(CENTERS.position(MOON,t))
+                    .add(CENTERS.position(MOON,epoch)).sub(CENTERS.position(PLANET,epoch));
+            assertTrue(expected.distance(new Vector3d(q.x(),q.y(),q.z()).mul(PLANET_SOI/32767d))<=PLANET_SOI/32767d);
         }
     }
 

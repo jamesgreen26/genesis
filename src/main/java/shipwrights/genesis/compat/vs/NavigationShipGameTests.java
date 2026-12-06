@@ -90,15 +90,21 @@ public class NavigationShipGameTests {
                 .thenExecute(() -> {
                     var block = level.getBlockEntity(yard);
                     var p = (NavigationProjector) block;
-                    var emitter = ship.getShipToWorld().transformPosition(new Vector3d(yard.getX() + .5, yard.getY() + .5, yard.getZ() + .5));
+                    var emitter = ship.getShipToWorld().transformPosition(
+                            new Vector3d(yard.getX() + .5, yard.getY() + .5, yard.getZ() + .5));
                     viewer.moveTo(emitter.x + 2, emitter.y, emitter.z);
                     VsCompat.projectorControl(level, p, viewer, 0, 1);
                     h.assertTrue(p.zoom == Zoom.LOCAL && p.diameter == 3, "Zoom and size controls were coupled");
                     VsCompat.projectorControl(level, p, viewer, 1, 1);
                     VsCompat.projectorControl(level, p, viewer, 2, 1);
+                    long revision = p.settings;
+                    VsCompat.projectorControl(level, p, viewer, 4, 1);
+                    h.assertTrue(p.visibilitySize && p.settings == revision, "Visibility changed forecast revision");
+                    VsCompat.projectorControl(level, p, viewer, 3, 1);
                     var restored = new NavigationProjector(yard, p.getBlockState());
                     restored.load(p.saveWithoutMetadata());
-                    h.assertTrue(restored.zoom == Zoom.LOCAL && restored.diameter == 4 && !restored.target.isBlank(),
+                    h.assertTrue(restored.zoom == Zoom.LOCAL && restored.diameter == 4 && !restored.target.isBlank()
+                                    && restored.visibilitySize && restored.magnification() == 1.5,
                             "Shared settings failed persistence");
                     viewer.moveTo(0, 0, 0);
                     VsCompat.projectorControl(level, p, viewer, 0, -1);

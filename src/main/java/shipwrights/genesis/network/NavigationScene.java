@@ -12,7 +12,7 @@ public record NavigationScene(Zoom zoom, int diameter, String target, String typ
         StateVector relative, List<Pip> pips, double elapsed, List<Trace> traces, double soi) {
     public enum Kind { BODY, STAR, SHIP, COAST }
     public record Pip(String id, Kind kind, float x, float y, float z) {}
-    public record Trace(boolean start, short x, short y, short z) {}
+    public record Trace(int pip, boolean start, short x, short y, short z) {}
     public static final NavigationScene EMPTY =
             new NavigationScene(Zoom.PRIMARY, 3, "", "", Double.NaN, Double.NaN, null, List.of(), 0, List.of(), 0);
     public NavigationScene {
@@ -43,7 +43,11 @@ public record NavigationScene(Zoom zoom, int diameter, String target, String typ
             for (var v : List.of(relative.position(), relative.velocity()))
                 b.writeDouble(v.x()).writeDouble(v.y()).writeDouble(v.z());
         b.writeByte(traces.size());
-        for (var t : traces) b.writeBoolean(t.start).writeShort(t.x).writeShort(t.y).writeShort(t.z);
+        for (var t : traces)
+            b.writeByte((t.start ? 128 : 0) | (t.pip < pips.size() ? t.pip + 1 : 0))
+                    .writeShort(t.x)
+                    .writeShort(t.y)
+                    .writeShort(t.z);
         b.writeByte(pips.size());
         for (var p : pips) {
             b.writeUtf(p.id, 128);
@@ -65,8 +69,11 @@ public record NavigationScene(Zoom zoom, int diameter, String target, String typ
         int size = b.readUnsignedByte();
         if (size > 96) throw new DecoderException("Invalid trace count");
         var traces = new ArrayList<Trace>(size);
-        for (int i = 0; i < size; i++)
-            traces.add(new Trace(b.readBoolean(), b.readShort(), b.readShort(), b.readShort()));
+        for (int i = 0; i < size; i++) {
+            int flags = b.readUnsignedByte(), pip = (flags & 127) - 1;
+            if (pip >= 24) throw new DecoderException("Invalid trace owner");
+            traces.add(new Trace(pip, (flags & 128) != 0, b.readShort(), b.readShort(), b.readShort()));
+        }
         int count = b.readUnsignedByte();
         if (count > 24) throw new DecoderException("Invalid pip count");
         var pips = new ArrayList<Pip>(count);

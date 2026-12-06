@@ -194,24 +194,6 @@ void main() {
     vec3 color = temperatureToColor(pow(0.5 * sin(3.1415 * (sqrt(2 * brightness + 0.25) - 1)) + 0.5, 0.3));
 
     float alpha = clamp(pow(5 * brightness, 2), 0, 1) * Opacity;
-    if (ProjectionTint > 0.0) {
-        vec3 eye = v_camera_pos / v_half_size;
-        vec3 ray = normalize(v_entry_position / v_half_size - eye);
-        vec3 invRay = 1.0 / mix(vec3(1e-8), ray, greaterThan(abs(ray), vec3(1e-8)));
-        vec3 a = (-vec3(0.69) - eye) * invRay;
-        vec3 b = (vec3(0.69) - eye) * invRay;
-        vec3 entry = min(a, b);
-        vec3 leave = max(a, b);
-        float t = max(max(entry.x, entry.y), entry.z);
-        if (t >= 0.0 && t <= min(min(leave.x, leave.y), leave.z)) {
-            vec3 face = step(vec3(t), entry);
-            float temperature = dot(face, vec3(0.58, 0.89, 0.38));
-            color = temperatureToColor(temperature + brightness * 0.09);
-            alpha = Opacity;
-        } else {
-            alpha *= 0.48;
-        }
-    }
 
     // Premultiplied, so the dithering isn't faded out along with the glow
     frag_color = vec4(dither(color * alpha), alpha);

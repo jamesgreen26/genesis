@@ -249,7 +249,7 @@ public record ShadedCubeComponent() implements CelestialVisualizer.Component {
                             .setShaderState(new ShaderStateShard(() -> texturedShader))
                             .setTransparencyState(projected ? PremultipliedTransparency.TRANSLUCENT : NO_TRANSPARENCY)
                             .setDepthTestState(LEQUAL_DEPTH_TEST)
-                            .setWriteMaskState(projected ? COLOR_WRITE : COLOR_DEPTH_WRITE)
+                            .setWriteMaskState(COLOR_DEPTH_WRITE)
                             .setCullState(CULL)
                             .setTextureState(MultiTextureStateShard.builder()
                                     .add(texture, false, false)

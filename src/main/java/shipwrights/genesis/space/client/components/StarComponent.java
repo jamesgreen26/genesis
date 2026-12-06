@@ -20,6 +20,7 @@ import shipwrights.genesis.util.MoreCodecs;
 import shipwrights.genesis.GenesisMod;
 import shipwrights.genesis.space.client.BlendedShaderInstance;
 import shipwrights.genesis.space.client.CelestialPlacement;
+import shipwrights.genesis.space.client.CubeFace;
 import shipwrights.genesis.space.client.CelestialRenderContext;
 import shipwrights.genesis.space.client.CelestialVisualizer;
 
@@ -98,6 +99,17 @@ public record StarComponent(
 
         // Flush now, while the uniforms are still this star's
         bufferSource.endBatch(RenderTypes.STAR);
+        if (context.projectionBuffers() != null) {
+            var core = bufferSource.getBuffer(RenderTypes.CORE_DEPTH);
+            float radius = halfSize * .8f;
+            for (var face : CubeFace.values()) {
+                core.vertex(matrix, (float)face.x(0,1)*radius, (float)face.y(0,1)*radius, (float)face.z(0,1)*radius).endVertex();
+                core.vertex(matrix, (float)face.x(1,1)*radius, (float)face.y(1,1)*radius, (float)face.z(1,1)*radius).endVertex();
+                core.vertex(matrix, (float)face.x(1,0)*radius, (float)face.y(1,0)*radius, (float)face.z(1,0)*radius).endVertex();
+                core.vertex(matrix, (float)face.x(0,0)*radius, (float)face.y(0,0)*radius, (float)face.z(0,0)*radius).endVertex();
+            }
+            bufferSource.endBatch(RenderTypes.CORE_DEPTH);
+        }
     }
 
     private static void addCubeFace(Matrix4f matrix, VertexConsumer buffer, float x4, float y4, float z4, float x3, float y3, float z3,
@@ -139,6 +151,11 @@ public record StarComponent(
         // Additive, like vanilla's sun, so the sky behind it brightens it towards white. The shader's own blend mode
         // matches, since applying the shader applies that instead.
         // Doesn't write depth: the glow fades out towards the cube's edges, which shouldn't hide what's behind them
+        static final RenderType CORE_DEPTH = create("genesis_projected_star_depth", DefaultVertexFormat.POSITION,
+                VertexFormat.Mode.QUADS, 256, false, false, CompositeState.builder()
+                        .setShaderState(POSITION_SHADER).setDepthTestState(LEQUAL_DEPTH_TEST)
+                        .setWriteMaskState(DEPTH_WRITE).setCullState(CULL).createCompositeState(false));
+
         static final RenderType STAR = create("genesis_star", DefaultVertexFormat.POSITION_COLOR,
                 VertexFormat.Mode.QUADS, 256, false, false, CompositeState.builder()
                         .setShaderState(new ShaderStateShard(() -> sunShader))

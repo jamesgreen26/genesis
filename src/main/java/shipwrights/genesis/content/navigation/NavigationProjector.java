@@ -44,7 +44,12 @@ public final class NavigationProjector extends BlockEntity {
     }
 
     public Zoom zoom = Zoom.PRIMARY;
-    public int diameter = 3, detail;
+    private static final double[] MAGNIFICATION = {1, 1.5, 2, 3, .5, .75};
+    public int diameter = 3, zoomStep;
+    public boolean visibilitySize;
+    public double magnification() {
+        return MAGNIFICATION[zoomStep];
+    }
     public String target = "";
     public long fleetCursor = Long.MIN_VALUE;
     public double lastRange;
@@ -57,10 +62,10 @@ public final class NavigationProjector extends BlockEntity {
             diameter = 2 + Math.floorMod(Math.min(max, diameter) - 2 + direction, max - 1);
         }
         if (control == 2) target = selected;
-        if (control == 3)
-            detail = Math.floorMod(detail + direction, Math.max(1, frame == null ? 1 : frame.path().markers().size()));
+        if (control == 3) zoomStep = Math.floorMod(zoomStep + direction, MAGNIFICATION.length);
+        if (control == 4) visibilitySize = !visibilitySize;
         if (control == 0) lastRange = 0;
-        settings++;
+        if (control != 4) settings++;
         setChanged();
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
     }
@@ -69,7 +74,8 @@ public final class NavigationProjector extends BlockEntity {
         super.saveAdditional(tag);
         tag.putInt("Zoom", zoom.ordinal());
         tag.putInt("Size", diameter);
-        tag.putInt("Detail", detail);
+        tag.putInt("ZoomStep", zoomStep);
+        tag.putBoolean("VisibilitySize", visibilitySize);
         tag.putString("Target", target);
     }
     @Override
@@ -77,7 +83,8 @@ public final class NavigationProjector extends BlockEntity {
         super.load(tag);
         zoom = Zoom.values()[Math.floorMod(tag.getInt("Zoom"), Zoom.values().length)];
         diameter = tag.contains("Size") ? Math.max(2, Math.min(6, tag.getInt("Size"))) : 3;
-        detail = Math.floorMod(tag.getInt("Detail"), 8);
+        zoomStep = Math.floorMod(tag.getInt("ZoomStep"), MAGNIFICATION.length);
+        visibilitySize = tag.getBoolean("VisibilitySize");
         String id = tag.getString("Target");
         target = id.length() <= 128 ? id : "";
     }

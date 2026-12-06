@@ -41,10 +41,13 @@ public final class NavigationProjectorBlock extends BaseEntityBlock {
                 || !Compat.isVsLoaded())
             return InteractionResult.PASS;
         if (level instanceof ServerLevel server && level.getBlockEntity(pos) instanceof NavigationProjector projector) {
-            int control = hit.getDirection() == Direction.UP ? 0
-                    : hit.getDirection() == Direction.EAST   ? 1
-                    : hit.getDirection() == Direction.NORTH  ? 3
-                                                             : 2;
+            int control = switch (hit.getDirection()) {
+                case UP -> 0;
+                case EAST -> 1;
+                case WEST, DOWN -> 2;
+                case NORTH -> 3;
+                case SOUTH -> 4;
+            };
             VsCompat.projectorControl(server, projector, player, control, player.isShiftKeyDown() ? -1 : 1);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
